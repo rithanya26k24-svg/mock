@@ -54,6 +54,7 @@ class ApiClient {
   /// Normalizes user-entered server URLs cleanly:
   /// - Trims whitespace & trailing slashes
   /// - Prepends `http://` if no scheme is given
+  /// - Strips accidentally pasted endpoint paths such as `/api/health` or `/health`
   /// - Appends `/api` if missing
   static String normalizeBaseUrl(String raw) {
     var cleaned = raw.trim();
@@ -64,10 +65,28 @@ class ApiClient {
     while (cleaned.endsWith('/')) {
       cleaned = cleaned.substring(0, cleaned.length - 1);
     }
-    if (!cleaned.endsWith('/api')) {
-      cleaned = '$cleaned/api';
+    const endpointSuffixes = [
+      '/api/health',
+      '/api/auth/register',
+      '/api/auth/login',
+      '/health',
+      '/api',
+    ];
+    var stripped = true;
+    while (stripped) {
+      stripped = false;
+      for (final suffix in endpointSuffixes) {
+        if (cleaned.endsWith(suffix)) {
+          cleaned = cleaned.substring(0, cleaned.length - suffix.length);
+          stripped = true;
+          break;
+        }
+      }
+      while (cleaned.endsWith('/')) {
+        cleaned = cleaned.substring(0, cleaned.length - 1);
+      }
     }
-    return cleaned;
+    return '$cleaned/api';
   }
 
   Uri _uri(String path, [Map<String, String>? query]) {

@@ -88,10 +88,13 @@ C:\src\flutter\bin\flutter.bat run
 - **Android Emulator API URL:** tap **Server** on Sign In / Create Account and choose **Emulator (10.0.2.2)**
 - **Same Laptop API URL:** `http://127.0.0.1:3000/api`
 
+Use the base URL ending in `/api` in the app's **Server** dialog. Do **not**
+paste `http://<YOUR_PC_LAN_IP>:3000/api/health` there — that URL is only for
+browser verification (`/api/health` returns HTTP 200). The app and backend both
+auto-correct an accidentally pasted `/api/health` URL.
+
 If your Wi-Fi LAN IP changes, open **Server** on the Sign In / Create Account
 screen and select the new **Phone (LAN IP)** preset or enter your current IP.
-Verify from the phone browser that `http://<YOUR_PC_LAN_IP>:3000/api/health`
-returns HTTP 200.
 
 ### Demo Accounts
 - **Senior / User:** `user@seniorsync.app` / `SeniorSync2026!`

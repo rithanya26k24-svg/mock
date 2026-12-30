@@ -59,6 +59,20 @@ function createApp() {
     next();
   });
 
+  // Tolerate Server URLs accidentally set to "<host>:3000/api/health" (the
+  // browser verification URL). Rewrite /api/health/<route> -> /api/<route>
+  // so already-installed APKs work without needing an update.
+  app.use((req, _res, next) => {
+    if (req.url.startsWith('/api/health/')) {
+      req.url = `/api${req.url.slice('/api/health'.length)}`;
+      console.warn(`[API] Normalized path ${req.originalUrl} -> ${req.url}`);
+    } else if (req.url.startsWith('/health/')) {
+      req.url = `/api${req.url.slice('/health'.length)}`;
+      console.warn(`[API] Normalized path ${req.originalUrl} -> ${req.url}`);
+    }
+    next();
+  });
+
   app.get('/api/health', (_req, res) => {
     const mode = getDbMode();
     res.json({
