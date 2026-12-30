@@ -3,8 +3,9 @@ const express = require('express');
 const cors = require('cors');
 const config = require('./config');
 const { loadDb } = require('./db/store');
-const { connectMongo, isMongoConnected } = require('./db/mongo');
+const { connectMongo, isMongoConnected, getDbMode } = require('./db/mongo');
 const { seedDemoUsers } = require('./db/seedUsers');
+const { seedLocalData } = require('./db/localDb');
 
 const authRoutes = require('./routes/auth');
 const adminRoutes = require('./routes/admin');
@@ -59,10 +60,18 @@ function createApp() {
   });
 
   app.get('/api/health', (_req, res) => {
+    const mode = getDbMode();
     res.json({
       status: 'ok',
       service: 'SeniorSync API',
       database: isMongoConnected() ? 'connected' : 'disconnected',
+      storage: mode,
+      mode:
+        mode === 'mongodb'
+          ? 'MongoDB Atlas'
+          : mode === 'local'
+            ? 'Local file-backed storage'
+            : 'Database unavailable',
       timestamp: new Date().toISOString(),
     });
   });
@@ -114,18 +123,23 @@ async function startServer() {
 
   // Connect to MongoDB in the background so /api/health answers immediately
   // instead of blocking port 3000 and causing client connection timeouts.
+  // When Atlas is not configured/reachable, local persistent storage takes over
+  // so registration and login work without any 503 or connection timeout.
   connectMongo(config.mongoUri)
-    .then(async () => {
-      console.log(`Connected to MongoDB at ${config.mongoUri}`);
-      await seedDemoUsers();
-      console.log('Seeded demo users in MongoDB (if not already present)');
+    .then(async (mode) => {
+      if (mode === 'local') {
+        await seedLocalData();
+        console.log(
+          'Local storage ready. Set a real MONGODB_URI in backend/.env to use MongoDB Atlas.'
+        );
+      } else {
+        console.log(`Connected to MongoDB at ${config.mongoUri}`);
+        await seedDemoUsers();
+        console.log('Seeded demo users in MongoDB (if not already present)');
+      }
     })
     .catch((err) => {
-      console.warn(
-        'MongoDB connection failed at startup:',
-        err.message,
-        '\nAuth/event/venue endpoints will return 503 until MongoDB is reachable.'
-      );
+      console.warn('Database initialization warning:', err.message);
     });
 
   return server;

@@ -67,6 +67,15 @@ npm start
 Runs at `http://0.0.0.0:3000` (health check: `http://localhost:3000/api/health`).
 Verify API endpoints: `npm test`.
 
+**Database mode:** If `MONGODB_URI` in `backend/.env` is still the placeholder
+(`mongodb+srv://<USERNAME>:<PASSWORD>@<CLUSTER>...`) or MongoDB Atlas is
+unreachable, the backend automatically switches to a persistent local database
+(`backend/data/seniorsync-local-db.json`). Account creation, login, events,
+venues, announcements, attendance and admin APIs all keep working without 503
+errors or timeouts. To use MongoDB Atlas, replace `MONGODB_URI` with your real
+connection string and restart the backend; `/api/health` then reports
+`"storage": "mongodb"`.
+
 ### 2. Run the Flutter Frontend on Android
 ```powershell
 cd frontend
@@ -75,10 +84,17 @@ C:\src\flutter\bin\flutter.bat run
 ```
 *(Tip: Add `C:\src\flutter\bin` to your Windows `PATH` to run `flutter` directly.)*
 
-- **Android Emulator API URL:** `http://10.0.2.2:3000/api` (default)
-- **Physical Android Device URL:** update via **Family → Backend Server** to `http://<YOUR_PC_LAN_IP>:3000/api`
+- **Physical Android Device API URL (default):** `http://<YOUR_PC_LAN_IP>:3000/api`
+- **Android Emulator API URL:** tap **Server** on Sign In / Create Account and choose **Emulator (10.0.2.2)**
+- **Same Laptop API URL:** `http://127.0.0.1:3000/api`
+
+If your Wi-Fi LAN IP changes, open **Server** on the Sign In / Create Account
+screen and select the new **Phone (LAN IP)** preset or enter your current IP.
+Verify from the phone browser that `http://<YOUR_PC_LAN_IP>:3000/api/health`
+returns HTTP 200.
 
 ### Demo Accounts
-- **Senior:** `margaret@seniorsync.app` / `SeniorSync2026!`
-- **Caregiver:** `david@seniorsync.app` / `SeniorSync2026!`
-- Or tap **Try Offline Demo Mode** on the sign-in screen.
+- **Senior / User:** `user@seniorsync.app` / `SeniorSync2026!`
+- **Legacy Senior:** `margaret@seniorsync.app` / `SeniorSync2026!`
+- **Admin:** `admin@seniorsync.app` / `AdminSync2026!`
+- Or tap **Demo User / Demo Admin** on the sign-in screen for offline demo mode.

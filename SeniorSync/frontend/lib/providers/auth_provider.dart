@@ -87,7 +87,7 @@ class AuthProvider extends ChangeNotifier {
           'email': email.trim(),
           'password': password,
         },
-        const Duration(seconds: 6),
+        const Duration(seconds: 12),
       );
       final token = res['token']?.toString() ?? '';
       final userJson = res['user'] as Map<String, dynamic>;
@@ -182,7 +182,7 @@ class AuthProvider extends ChangeNotifier {
           'password': password,
           'phone': cleanPhone,
         },
-        const Duration(seconds: 6),
+        const Duration(seconds: 12),
       );
       final token = res['token']?.toString() ?? '';
       final userJson = res['user'] as Map<String, dynamic>;

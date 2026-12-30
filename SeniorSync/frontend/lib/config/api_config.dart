@@ -14,8 +14,10 @@ class ApiConfig {
   static const String defaultBaseUrl = physicalDeviceBaseUrl;
 
   /// Separate connection, send, and receive timeouts for fast, accurate errors.
-  static const Duration connectTimeout = Duration(seconds: 5);
-  static const Duration sendTimeout = Duration(seconds: 6);
-  static const Duration receiveTimeout = Duration(seconds: 8);
-  static const Duration healthCheckTimeout = Duration(seconds: 4);
+  /// Auth requests use up to 12s so slower Wi-Fi / MongoDB Atlas startup does
+  /// not falsely trigger "Unable to reach the server" during registration.
+  static const Duration connectTimeout = Duration(seconds: 8);
+  static const Duration sendTimeout = Duration(seconds: 8);
+  static const Duration receiveTimeout = Duration(seconds: 12);
+  static const Duration healthCheckTimeout = Duration(seconds: 6);
 }

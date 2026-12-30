@@ -2,6 +2,7 @@ const mongoose = require('mongoose');
 
 let connectingPromise = null;
 let listenersAttached = false;
+let localFallbackActive = false;
 
 function attachListeners() {
   if (listenersAttached) return;
@@ -18,29 +19,52 @@ function attachListeners() {
   });
 }
 
+function hasPlaceholderCredentials(uri) {
+  return !uri || /<[^>]+>/.test(uri) || uri.includes('YOUR_');
+}
+
+function activateLocalFallback(reason) {
+  if (!localFallbackActive) {
+    localFallbackActive = true;
+    require('./localDb').activate();
+    console.warn(
+      `[Database] Using local file-backed storage instead of MongoDB (${reason}).`
+    );
+  }
+  return 'local';
+}
+
 async function connectMongo(uri) {
   attachListeners();
 
   if (mongoose.connection.readyState === 1) {
-    return mongoose.connection;
+    return 'mongodb';
   }
   if (connectingPromise) {
     return connectingPromise;
+  }
+
+  // Skip Mongoose connection buffering (which hangs requests for up to 8s)
+  // when .env still contains placeholder MongoDB Atlas credentials.
+  if (hasPlaceholderCredentials(uri)) {
+    return activateLocalFallback('MONGODB_URI is not configured');
   }
 
   mongoose.set('strictQuery', true);
   connectingPromise = mongoose
     .connect(uri, {
       // Compatible with both local MongoDB and MongoDB Atlas (mongodb+srv://).
-      serverSelectionTimeoutMS: 8000,
+      serverSelectionTimeoutMS: 5000,
     })
-    .then((conn) => {
+    .then(() => {
       connectingPromise = null;
-      return conn.connection;
+      localFallbackActive = false;
+      return 'mongodb';
     })
     .catch((err) => {
       connectingPromise = null;
-      throw err;
+      console.warn('[MongoDB] Connection failed:', err.message);
+      return activateLocalFallback('MongoDB unreachable');
     });
   return connectingPromise;
 }
@@ -49,14 +73,22 @@ async function disconnectMongo() {
   if (mongoose.connection.readyState !== 0) {
     await mongoose.disconnect();
   }
+  localFallbackActive = false;
 }
 
+/** True when either MongoDB or the local persistent fallback is serving data. */
 function isMongoConnected() {
-  return mongoose.connection.readyState === 1;
+  return mongoose.connection.readyState === 1 || localFallbackActive;
+}
+
+function getDbMode() {
+  if (mongoose.connection.readyState === 1) return 'mongodb';
+  return localFallbackActive ? 'local' : 'disconnected';
 }
 
 module.exports = {
   connectMongo,
   disconnectMongo,
   isMongoConnected,
+  getDbMode,
 };

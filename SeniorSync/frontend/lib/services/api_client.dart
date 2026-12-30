@@ -242,13 +242,17 @@ class ApiClient {
         sendTimeout: ApiConfig.healthCheckTimeout,
         receiveTimeout: ApiConfig.healthCheckTimeout,
       );
-      final dbConnected = data['database']?.toString() == 'connected';
+      final dbState = data['database']?.toString();
+      final storage = data['storage']?.toString();
+      final dbConnected = dbState == 'connected' || dbState == 'local';
       return HealthCheckResult(
         reachable: true,
         databaseConnected: dbConnected,
-        message: dbConnected
-            ? 'Connected to SeniorSync API & MongoDB!'
-            : 'API is reachable, but MongoDB is disconnected. Check MONGODB_URI in backend/.env.',
+        message: storage == 'local'
+            ? 'Connected to SeniorSync API (local storage mode). Set MONGODB_URI for MongoDB Atlas.'
+            : dbConnected
+                ? 'Connected to SeniorSync API & MongoDB!'
+                : 'API is reachable, but MongoDB is disconnected. Check MONGODB_URI in backend/.env.',
       );
     } on ApiException catch (e) {
       return HealthCheckResult(
