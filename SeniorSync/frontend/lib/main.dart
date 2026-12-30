@@ -3,7 +3,7 @@ import 'package:provider/provider.dart';
 import 'providers/app_data_provider.dart';
 import 'providers/auth_provider.dart';
 import 'providers/settings_provider.dart';
-import 'screens/auth_screen.dart';
+import 'screens/login_screen.dart';
 import 'screens/main_shell.dart';
 import 'services/api_client.dart';
 import 'services/local_storage.dart';
@@ -60,7 +60,7 @@ class SeniorSyncApp extends StatelessWidget {
             },
             home: auth.isAuthenticated
                 ? const MainShell()
-                : const AuthScreen(),
+                : const LoginScreen(),
           );
         },
       ),

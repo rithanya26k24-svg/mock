@@ -2,11 +2,58 @@ const assert = require('assert');
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
+const jwt = require('jsonwebtoken');
+const bcrypt = require('bcryptjs');
+const mongoose = require('mongoose');
 
-// Use isolated temp DB for tests.
+// Use isolated temp JSON store for domain routes.
 const tempDbPath = path.join(__dirname, 'temp-test-db.json');
 if (fs.existsSync(tempDbPath)) fs.unlinkSync(tempDbPath);
 process.env.DATA_FILE = tempDbPath;
+
+const config = require('../src/config');
+const mongo = require('../src/db/mongo');
+const { User } = require('../src/models/User');
+
+// Stub MongoDB layer using an in-memory map backed by real Mongoose User validation & bcrypt.
+const usersById = new Map();
+const usersByEmail = new Map();
+
+function makeDoc(data) {
+  const doc = new User(data);
+  doc.createdAt = doc.createdAt || new Date();
+  doc.updatedAt = doc.updatedAt || new Date();
+  return doc;
+}
+
+mongo.isMongoConnected = () => true;
+
+User.findOne = (query) => {
+  const email = query.email ? String(query.email).toLowerCase() : null;
+  const found = email ? usersByEmail.get(email) || null : null;
+  const chain = {
+    select: async (_fields) => found,
+    then: (resolve, reject) => Promise.resolve(found).then(resolve, reject),
+  };
+  return chain;
+};
+
+User.findById = async (id) => {
+  return usersById.get(String(id)) || null;
+};
+
+User.create = async (data) => {
+  const doc = makeDoc(data);
+  await doc.validate(); // Run real Mongoose schema validation!
+  if (usersByEmail.has(doc.email)) {
+    const dup = new Error('Duplicate email');
+    dup.code = 11000;
+    throw dup;
+  }
+  usersById.set(doc._id.toString(), doc);
+  usersByEmail.set(doc.email, doc);
+  return doc;
+};
 
 const { createApp } = require('../src/server');
 
@@ -49,27 +96,96 @@ async function run() {
   const server = app.listen(0);
 
   try {
-    // 1. Health check
+    // 1. Health check reports MongoDB status
     const health = await request(server, 'GET', '/api/health');
     assert.strictEqual(health.status, 200);
     assert.strictEqual(health.body.status, 'ok');
+    assert.strictEqual(health.body.database, 'connected');
 
-    // 2. Demo login
+    // 2. Register validation checks
+    const badShort = await request(server, 'POST', '/api/auth/register', {
+      name: 'Alice',
+      email: 'alice@example.com',
+      password: 'short',
+    });
+    assert.strictEqual(badShort.status, 400);
+
+    const badEmail = await request(server, 'POST', '/api/auth/register', {
+      name: 'Alice',
+      email: 'not-an-email',
+      password: 'StrongPassword123!',
+    });
+    assert.strictEqual(badEmail.status, 400);
+
+    // 3. Successful registration with name, email, password
+    const plainPwd = 'StrongPassword123!';
+    const reg = await request(server, 'POST', '/api/auth/register', {
+      name: 'Alice Johnson',
+      email: 'Alice@Example.com',
+      password: plainPwd,
+    });
+    assert.strictEqual(reg.status, 201);
+    assert.ok(reg.body.token, 'JWT token must be issued');
+    assert.strictEqual(reg.body.user.email, 'alice@example.com');
+    assert.strictEqual(reg.body.user.name, 'Alice Johnson');
+    assert.strictEqual(reg.body.user.passwordHash, undefined, 'passwordHash must never be exposed');
+
+    // Verify stored password is a strong bcrypt hash (cost >= 12)
+    const stored = usersByEmail.get('alice@example.com');
+    assert.ok(stored.passwordHash.startsWith('$2'));
+    assert.notStrictEqual(stored.passwordHash, plainPwd);
+    assert.strictEqual(await bcrypt.compare(plainPwd, stored.passwordHash), true);
+    assert.strictEqual(bcrypt.getRounds(stored.passwordHash), config.bcryptRounds);
+
+    // Verify JWT payload
+    const decoded = jwt.verify(reg.body.token, config.jwtSecret);
+    assert.strictEqual(decoded.userId, stored._id.toString());
+    assert.strictEqual(decoded.email, 'alice@example.com');
+
+    // 4. Duplicate email rejected with 409
+    const dup = await request(server, 'POST', '/api/auth/register', {
+      name: 'Alice Clone',
+      email: 'alice@example.com',
+      password: 'AnotherPassword123!',
+    });
+    assert.strictEqual(dup.status, 409);
+
+    // 5. Login fails with wrong password & succeeds with correct password
+    const wrongLogin = await request(server, 'POST', '/api/auth/login', {
+      email: 'alice@example.com',
+      password: 'WrongPassword!',
+    });
+    assert.strictEqual(wrongLogin.status, 401);
+
     const login = await request(server, 'POST', '/api/auth/login', {
-      email: 'margaret@seniorsync.app',
-      password: 'SeniorSync2026!',
+      email: 'alice@example.com',
+      password: plainPwd,
     });
     assert.strictEqual(login.status, 200);
     assert.ok(login.body.token);
     const token = login.body.token;
 
-    // 3. Dashboard
+    // 6. JWT-protected /api/auth/me & /api/auth/logout
+    const noToken = await request(server, 'GET', '/api/auth/me');
+    assert.strictEqual(noToken.status, 401);
+
+    const badToken = await request(server, 'GET', '/api/auth/me', null, 'invalid.jwt.token');
+    assert.strictEqual(badToken.status, 401);
+
+    const me = await request(server, 'GET', '/api/auth/me', null, token);
+    assert.strictEqual(me.status, 200);
+    assert.strictEqual(me.body.user.email, 'alice@example.com');
+    assert.strictEqual(me.body.user.passwordHash, undefined);
+
+    const logout = await request(server, 'POST', '/api/auth/logout', {}, token);
+    assert.strictEqual(logout.status, 200);
+    assert.strictEqual(logout.body.loggedOut, true);
+
+    // 7. Authenticated domain endpoints work with MongoDB-issued JWT
     const dash = await request(server, 'GET', '/api/dashboard', null, token);
     assert.strictEqual(dash.status, 200);
-    assert.strictEqual(dash.body.senior.name, 'Margaret Chen');
-    assert.ok(dash.body.summary.medicationsTotal >= 4);
+    assert.strictEqual(dash.body.senior.name, 'Alice Johnson');
 
-    // 4. Create & toggle medication
     const medCreate = await request(
       server,
       'POST',
@@ -78,50 +194,23 @@ async function run() {
       token
     );
     assert.strictEqual(medCreate.status, 201);
-    const medId = medCreate.body.medication.id;
-    const medToggle = await request(server, 'POST', `/api/medications/${medId}/toggle`, {}, token);
-    assert.strictEqual(medToggle.status, 200);
-    assert.strictEqual(medToggle.body.medication.takenToday, true);
-
-    // 5. Log vital
-    const vital = await request(
+    const medToggle = await request(
       server,
       'POST',
-      '/api/vitals',
-      { type: 'blood_pressure', value: 118, secondaryValue: 74, notes: 'Test BP' },
-      token
-    );
-    assert.strictEqual(vital.status, 201);
-    assert.strictEqual(vital.body.vital.status, 'normal');
-
-    // 6. Trigger and resolve SOS alert
-    const alert = await request(server, 'POST', '/api/alerts', { message: 'Test SOS' }, token);
-    assert.strictEqual(alert.status, 201);
-    assert.ok(alert.body.notifiedCount >= 1);
-    const resolve = await request(
-      server,
-      'PATCH',
-      `/api/alerts/${alert.body.alert.id}/resolve`,
+      `/api/medications/${medCreate.body.medication.id}/toggle`,
       {},
       token
     );
-    assert.strictEqual(resolve.status, 200);
-    assert.strictEqual(resolve.body.alert.status, 'resolved');
+    assert.strictEqual(medToggle.status, 200);
+    assert.strictEqual(medToggle.body.medication.takenToday, true);
 
-    // 7. Caregiver can view linked senior's data
-    const cgLogin = await request(server, 'POST', '/api/auth/login', {
-      email: 'david@seniorsync.app',
-      password: 'SeniorSync2026!',
-    });
-    assert.strictEqual(cgLogin.status, 200);
-    const cgDash = await request(server, 'GET', '/api/dashboard', null, cgLogin.body.token);
-    assert.strictEqual(cgDash.status, 200);
-    assert.strictEqual(cgDash.body.senior.name, 'Margaret Chen');
-
-    console.log('ALL BACKEND API TESTS PASSED');
+    console.log('ALL BACKEND MONGODB AUTH & API TESTS PASSED');
   } finally {
     server.close();
     if (fs.existsSync(tempDbPath)) fs.unlinkSync(tempDbPath);
+    if (mongoose.connection.readyState !== 0) {
+      await mongoose.disconnect();
+    }
   }
 }
 

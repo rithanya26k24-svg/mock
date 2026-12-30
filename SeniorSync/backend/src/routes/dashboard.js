@@ -1,16 +1,26 @@
 const express = require('express');
 const { loadDb } = require('../db/store');
 const { todayDateKey } = require('../db/seed');
-const { authRequired, sanitizeUser } = require('../middleware/auth');
+const { User } = require('../models/User');
+const { authRequired } = require('../middleware/auth');
 
 const router = express.Router();
 
-router.get('/', authRequired, (req, res) => {
+router.get('/', authRequired, async (req, res) => {
   const db = loadDb();
   const uid = req.targetUserId;
   const today = todayDateKey();
 
-  const seniorProfile = db.users.find((u) => u.id === uid);
+  let seniorProfile = req.user;
+  if (req.user.role === 'caregiver' && req.targetUserId !== req.user.id) {
+    try {
+      const linked = await User.findById(req.targetUserId);
+      if (linked) seniorProfile = linked.toSafeObject();
+    } catch (_) {
+      // Fallback to authenticated caregiver profile if lookup fails.
+    }
+  }
+
   const medications = db.medications
     .filter((m) => m.userId === uid && m.active !== false)
     .sort((a, b) => a.scheduledTime.localeCompare(b.scheduledTime))
@@ -41,12 +51,11 @@ router.get('/', authRequired, (req, res) => {
     .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
 
   const contacts = db.contacts.filter((c) => c.userId === uid);
-
   const takenCount = medications.filter((m) => m.takenToday).length;
 
   return res.json({
     date: today,
-    senior: seniorProfile ? sanitizeUser(seniorProfile) : null,
+    senior: seniorProfile,
     summary: {
       medicationsTotal: medications.length,
       medicationsTaken: takenCount,

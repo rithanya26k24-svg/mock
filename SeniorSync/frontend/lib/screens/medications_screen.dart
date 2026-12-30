@@ -69,6 +69,7 @@ class MedicationsScreen extends StatelessWidget {
                     Expanded(
                       child: DropdownButtonFormField<String>(
                         initialValue: timeOfDay,
+                        isExpanded: true,
                         decoration:
                             const InputDecoration(labelText: 'Time of Day'),
                         items: const [

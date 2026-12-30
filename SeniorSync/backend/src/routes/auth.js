@@ -1,93 +1,167 @@
 const express = require('express');
-const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
-const { v4: uuidv4 } = require('uuid');
 const config = require('../config');
-const { loadDb, saveDb } = require('../db/store');
-const { authRequired, sanitizeUser } = require('../middleware/auth');
+const { User, EMAIL_REGEX } = require('../models/User');
+const { isMongoConnected } = require('../db/mongo');
+const { authRequired } = require('../middleware/auth');
 
 const router = express.Router();
 
-function issueToken(user) {
+function issueToken(userDoc) {
   return jwt.sign(
-    { userId: user.id, role: user.role },
+    {
+      userId: userDoc._id.toString(),
+      email: userDoc.email,
+      role: userDoc.role,
+    },
     config.jwtSecret,
-    { expiresIn: '30d' }
+    { expiresIn: config.jwtExpiresIn }
   );
 }
 
+function ensureDb(res) {
+  if (!isMongoConnected()) {
+    res.status(503).json({
+      error:
+        'Database unavailable. Please ensure MongoDB is running and check MONGODB_URI.',
+    });
+    return false;
+  }
+  return true;
+}
+
+/**
+ * POST /api/auth/register
+ * Creates a new user in MongoDB with a bcrypt-hashed password and returns a JWT session.
+ */
 router.post('/register', async (req, res) => {
-  const { name, email, password, role, phone, age, bloodType, medicalNotes } =
-    req.body || {};
+  if (!ensureDb(res)) return;
 
-  if (!name || !email || !password) {
-    return res
-      .status(400)
-      .json({ error: 'Name, email, and password are required' });
+  try {
+    const { name, email, password, role, phone, age, bloodType, medicalNotes } =
+      req.body || {};
+
+    const cleanName = typeof name === 'string' ? name.trim() : '';
+    const cleanEmail =
+      typeof email === 'string' ? email.trim().toLowerCase() : '';
+    const rawPassword = typeof password === 'string' ? password : '';
+
+    if (cleanName.length < 2) {
+      return res
+        .status(400)
+        .json({ error: 'Please enter your full name (at least 2 characters).' });
+    }
+    if (!EMAIL_REGEX.test(cleanEmail)) {
+      return res
+        .status(400)
+        .json({ error: 'Please enter a valid email address.' });
+    }
+    if (rawPassword.length < 8) {
+      return res
+        .status(400)
+        .json({ error: 'Password must be at least 8 characters long.' });
+    }
+
+    const existing = await User.findOne({ email: cleanEmail });
+    if (existing) {
+      return res
+        .status(409)
+        .json({ error: 'An account with this email already exists.' });
+    }
+
+    const passwordHash = await User.hashPassword(rawPassword);
+
+    const newUser = await User.create({
+      name: cleanName,
+      email: cleanEmail,
+      passwordHash,
+      role: role === 'caregiver' ? 'caregiver' : 'senior',
+      phone: typeof phone === 'string' ? phone.trim() : '',
+      age: age !== undefined && age !== null && age !== '' ? Number(age) : null,
+      bloodType: typeof bloodType === 'string' ? bloodType.trim() : '',
+      medicalNotes: typeof medicalNotes === 'string' ? medicalNotes.trim() : '',
+    });
+
+    const token = issueToken(newUser);
+    return res.status(201).json({
+      token,
+      expiresIn: config.jwtExpiresIn,
+      user: newUser.toSafeObject(),
+    });
+  } catch (err) {
+    if (err && err.code === 11000) {
+      return res
+        .status(409)
+        .json({ error: 'An account with this email already exists.' });
+    }
+    if (err && err.name === 'ValidationError') {
+      const firstError = Object.values(err.errors)[0];
+      return res
+        .status(400)
+        .json({ error: firstError ? firstError.message : 'Invalid input.' });
+    }
+    console.error('Register error:', err);
+    return res.status(500).json({ error: 'Could not create account.' });
   }
-  if (String(password).length < 6) {
-    return res
-      .status(400)
-      .json({ error: 'Password must be at least 6 characters' });
-  }
-
-  const normalizedEmail = String(email).trim().toLowerCase();
-  const db = loadDb();
-  if (db.users.some((u) => u.email.toLowerCase() === normalizedEmail)) {
-    return res.status(409).json({ error: 'An account with this email already exists' });
-  }
-
-  const passwordHash = await bcrypt.hash(String(password), 10);
-  const newUser = {
-    id: uuidv4(),
-    name: String(name).trim(),
-    email: normalizedEmail,
-    passwordHash,
-    role: role === 'caregiver' ? 'caregiver' : 'senior',
-    age: age ? Number(age) : null,
-    phone: phone ? String(phone).trim() : '',
-    bloodType: bloodType ? String(bloodType).trim() : '',
-    medicalNotes: medicalNotes ? String(medicalNotes).trim() : '',
-    createdAt: new Date().toISOString(),
-  };
-
-  db.users.push(newUser);
-  saveDb(db);
-
-  const token = issueToken(newUser);
-  return res.status(201).json({
-    token,
-    user: sanitizeUser(newUser),
-  });
 });
 
+/**
+ * POST /api/auth/login
+ * Verifies user credentials against MongoDB bcrypt hash and returns a JWT session.
+ */
 router.post('/login', async (req, res) => {
-  const { email, password } = req.body || {};
-  if (!email || !password) {
-    return res.status(400).json({ error: 'Email and password are required' });
-  }
+  if (!ensureDb(res)) return;
 
-  const normalizedEmail = String(email).trim().toLowerCase();
-  const db = loadDb();
-  const user = db.users.find((u) => u.email.toLowerCase() === normalizedEmail);
-  if (!user) {
-    return res.status(401).json({ error: 'Invalid email or password' });
-  }
+  try {
+    const { email, password } = req.body || {};
+    const cleanEmail =
+      typeof email === 'string' ? email.trim().toLowerCase() : '';
+    const rawPassword = typeof password === 'string' ? password : '';
 
-  const ok = await bcrypt.compare(String(password), user.passwordHash);
-  if (!ok) {
-    return res.status(401).json({ error: 'Invalid email or password' });
-  }
+    if (!cleanEmail || !rawPassword) {
+      return res
+        .status(400)
+        .json({ error: 'Email and password are required.' });
+    }
 
-  const token = issueToken(user);
-  return res.json({
-    token,
-    user: sanitizeUser(user),
-  });
+    const userDoc = await User.findOne({ email: cleanEmail }).select(
+      '+passwordHash'
+    );
+    if (!userDoc) {
+      return res.status(401).json({ error: 'Invalid email or password.' });
+    }
+
+    const isMatch = await userDoc.comparePassword(rawPassword);
+    if (!isMatch) {
+      return res.status(401).json({ error: 'Invalid email or password.' });
+    }
+
+    const token = issueToken(userDoc);
+    return res.json({
+      token,
+      expiresIn: config.jwtExpiresIn,
+      user: userDoc.toSafeObject(),
+    });
+  } catch (err) {
+    console.error('Login error:', err);
+    return res.status(500).json({ error: 'Could not sign in.' });
+  }
 });
 
+/**
+ * GET /api/auth/me
+ * Returns the currently authenticated user profile from MongoDB.
+ */
 router.get('/me', authRequired, (req, res) => {
-  return res.json({ user: sanitizeUser(req.user) });
+  return res.json({ user: req.user });
+});
+
+/**
+ * POST /api/auth/logout
+ * Confirms logout for JWT-authenticated clients.
+ */
+router.post('/logout', authRequired, (_req, res) => {
+  return res.json({ loggedOut: true });
 });
 
 module.exports = router;

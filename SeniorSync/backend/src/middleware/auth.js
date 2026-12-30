@@ -1,35 +1,47 @@
 const jwt = require('jsonwebtoken');
 const config = require('../config');
-const { loadDb } = require('../db/store');
+const { User } = require('../models/User');
+const { isMongoConnected } = require('../db/mongo');
 
-function authRequired(req, res, next) {
+async function authRequired(req, res, next) {
   const header = req.headers.authorization || '';
   const token = header.startsWith('Bearer ') ? header.slice(7).trim() : null;
   if (!token) {
     return res.status(401).json({ error: 'Authentication required' });
   }
+
+  let payload;
   try {
-    const payload = jwt.verify(token, config.jwtSecret);
-    const db = loadDb();
-    const user = db.users.find((u) => u.id === payload.userId);
-    if (!user) {
+    payload = jwt.verify(token, config.jwtSecret);
+  } catch (err) {
+    const message =
+      err && err.name === 'TokenExpiredError'
+        ? 'Session expired. Please sign in again.'
+        : 'Invalid authentication token';
+    return res.status(401).json({ error: message });
+  }
+
+  if (!isMongoConnected()) {
+    return res.status(503).json({
+      error: 'Database unavailable. Ensure MongoDB is running and try again.',
+    });
+  }
+
+  try {
+    const userDoc = await User.findById(payload.userId);
+    if (!userDoc) {
       return res.status(401).json({ error: 'Account no longer exists' });
     }
-    req.user = user;
-    // Caregivers view and manage the linked senior's profile data.
+    const safeUser = userDoc.toSafeObject();
+    req.user = safeUser;
     req.targetUserId =
-      user.role === 'caregiver' && user.linkedSeniorId
-        ? user.linkedSeniorId
-        : user.id;
+      safeUser.role === 'caregiver' && safeUser.linkedSeniorId
+        ? safeUser.linkedSeniorId
+        : safeUser.id;
     return next();
   } catch (_) {
-    return res.status(401).json({ error: 'Invalid or expired token' });
+    return res.status(401).json({ error: 'Invalid authentication token' });
   }
 }
 
-function sanitizeUser(user) {
-  const { passwordHash, ...safe } = user;
-  return safe;
-}
-
-module.exports = { authRequired, sanitizeUser };
+module.exports = { authRequired };

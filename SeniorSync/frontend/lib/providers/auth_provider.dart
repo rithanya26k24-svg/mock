@@ -157,6 +157,13 @@ class AuthProvider extends ChangeNotifier {
   }
 
   Future<void> logout() async {
+    if (!_isDemoMode && apiClient.token != null && apiClient.token!.isNotEmpty) {
+      try {
+        await apiClient.post('/auth/logout', {});
+      } catch (_) {
+        // Always clear local session even if server is unreachable.
+      }
+    }
     _user = null;
     _isDemoMode = false;
     _error = null;

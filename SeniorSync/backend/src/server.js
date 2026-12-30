@@ -2,6 +2,8 @@ const express = require('express');
 const cors = require('cors');
 const config = require('./config');
 const { loadDb } = require('./db/store');
+const { connectMongo, isMongoConnected } = require('./db/mongo');
+const { seedDemoUsers } = require('./db/seedUsers');
 
 const authRoutes = require('./routes/auth');
 const dashboardRoutes = require('./routes/dashboard');
@@ -13,7 +15,7 @@ const checkinRoutes = require('./routes/checkins');
 const alertRoutes = require('./routes/alerts');
 
 function createApp() {
-  loadDb(); // Ensure DB file exists and is seeded on startup.
+  loadDb(); // Ensure local domain seed store is initialized.
 
   const app = express();
   app.use(cors());
@@ -23,6 +25,7 @@ function createApp() {
     res.json({
       status: 'ok',
       service: 'SeniorSync API',
+      database: isMongoConnected() ? 'connected' : 'disconnected',
       timestamp: new Date().toISOString(),
     });
   });
@@ -48,9 +51,22 @@ function createApp() {
   return app;
 }
 
-if (require.main === module) {
+async function startServer() {
+  try {
+    await connectMongo(config.mongoUri);
+    console.log(`Connected to MongoDB at ${config.mongoUri}`);
+    await seedDemoUsers();
+    console.log('Seeded demo users in MongoDB (if not already present)');
+  } catch (err) {
+    console.warn(
+      'MongoDB connection failed at startup:',
+      err.message,
+      '\nAuth endpoints will return 503 until MongoDB is reachable.'
+    );
+  }
+
   const app = createApp();
-  app.listen(config.port, config.host, () => {
+  return app.listen(config.port, config.host, () => {
     console.log(
       `SeniorSync API listening on http://${config.host}:${config.port}`
     );
@@ -60,4 +76,8 @@ if (require.main === module) {
   });
 }
 
-module.exports = { createApp };
+if (require.main === module) {
+  startServer();
+}
+
+module.exports = { createApp, startServer };

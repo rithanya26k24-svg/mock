@@ -82,4 +82,33 @@ void main() {
     expect(find.byType(NavigationRail), findsOneWidget);
     expect(find.text('Emergency SOS'), findsOneWidget);
   });
+
+  testWidgets('SeniorSync navigates between Login and Registration screens',
+      (WidgetTester tester) async {
+    SharedPreferences.setMockInitialValues({});
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 2.625;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(const SeniorSyncApp(skipAutoInit: true));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Sign In'), findsWidgets);
+    final createBtn = find.text('Create New Account');
+    await tester.ensureVisible(createBtn);
+    await tester.tap(createBtn);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Join SeniorSync'), findsOneWidget);
+    expect(find.text('Full Name'), findsOneWidget);
+    expect(find.text('Email Address'), findsOneWidget);
+    expect(find.text('Password'), findsOneWidget);
+    expect(find.text('Confirm Password'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Back to Sign In'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('SeniorSync'), findsOneWidget);
+  });
 }

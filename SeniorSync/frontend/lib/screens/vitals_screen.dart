@@ -59,6 +59,7 @@ class _VitalsScreenState extends State<VitalsScreen> {
                 const SizedBox(height: 16),
                 DropdownButtonFormField<String>(
                   initialValue: type,
+                  isExpanded: true,
                   decoration: const InputDecoration(labelText: 'Reading Type'),
                   items: _types
                       .map((t) => DropdownMenuItem(
