@@ -9,6 +9,7 @@ class LocalStorage {
   static const _keyLargeText = 'ss_large_text';
   static const _keyHighContrast = 'ss_high_contrast';
   static const _keyRemindersEnabled = 'ss_reminders_enabled';
+  static const _keyLocalAccounts = 'ss_local_accounts';
 
   static const String defaultAndroidBaseUrl = 'http://10.0.2.2:3000/api';
 
@@ -44,6 +45,74 @@ class LocalStorage {
     await p.remove(_keyToken);
     await p.remove(_keyUser);
     await p.remove(_keyDemoMode);
+  }
+
+  // --- Offline local account cache (used only when backend server is unreachable) ---
+  Future<List<Map<String, dynamic>>> _getLocalAccounts() async {
+    final raw = (await _prefs).getString(_keyLocalAccounts);
+    if (raw == null || raw.isEmpty) return [];
+    try {
+      final decoded = jsonDecode(raw) as List<dynamic>;
+      return decoded.whereType<Map<String, dynamic>>().toList();
+    } catch (_) {
+      return [];
+    }
+  }
+
+  Future<bool> localEmailExists(String email) async {
+    final clean = email.trim().toLowerCase();
+    final accounts = await _getLocalAccounts();
+    return accounts.any(
+      (a) => (a['user']?['email']?.toString().toLowerCase() ?? '') == clean,
+    );
+  }
+
+  /// Lightweight deterministic digest for offline local-only verification.
+  /// (Online backend always uses 12-round bcrypt in MongoDB.)
+  static String _localDigest(String email, String password) {
+    final bytes = utf8.encode('ss_local_v1:${email.toLowerCase()}:$password');
+    var h1 = 0x811c9dc5;
+    var h2 = 0x9e3779b9;
+    for (final b in bytes) {
+      h1 ^= b;
+      h1 = (h1 * 0x01000193) & 0xffffffff;
+      h2 = ((h2 << 5) + h2 + b) & 0xffffffff;
+    }
+    return '${h1.toRadixString(16).padLeft(8, '0')}${h2.toRadixString(16).padLeft(8, '0')}';
+  }
+
+  Future<void> saveLocalAccount({
+    required Map<String, dynamic> userJson,
+    required String password,
+  }) async {
+    final email = userJson['email']?.toString().toLowerCase() ?? '';
+    final accounts = await _getLocalAccounts();
+    accounts.removeWhere(
+      (a) => (a['user']?['email']?.toString().toLowerCase() ?? '') == email,
+    );
+    accounts.add({
+      'user': userJson,
+      'verifier': _localDigest(email, password),
+    });
+    await (await _prefs).setString(_keyLocalAccounts, jsonEncode(accounts));
+  }
+
+  Future<Map<String, dynamic>?> verifyLocalAccount(
+    String email,
+    String password,
+  ) async {
+    final clean = email.trim().toLowerCase();
+    final expected = _localDigest(clean, password);
+    final accounts = await _getLocalAccounts();
+    for (final a in accounts) {
+      final user = a['user'];
+      if (user is Map<String, dynamic> &&
+          (user['email']?.toString().toLowerCase() ?? '') == clean &&
+          a['verifier'] == expected) {
+        return user;
+      }
+    }
+    return null;
   }
 
   Future<String> getBaseUrl() async =>

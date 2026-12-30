@@ -1,7 +1,26 @@
+import 'dart:async';
+import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:seniorsync/main.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+class _TimeoutHttpOverrides extends HttpOverrides {
+  @override
+  HttpClient createHttpClient(SecurityContext? context) {
+    return _TimeoutHttpClient();
+  }
+}
+
+class _TimeoutHttpClient implements HttpClient {
+  @override
+  Future<HttpClientRequest> openUrl(String method, Uri url) {
+    throw TimeoutException('Simulated timeout after 0:00:08.000000');
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
 
 void main() {
   testWidgets('User login redirects to user dashboard and navigates all 5 tabs',
@@ -259,5 +278,54 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('SeniorSync'), findsOneWidget);
+  });
+
+  testWidgets('Create Account falls back cleanly to offline account when server times out',
+      (WidgetTester tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final prevOverrides = HttpOverrides.current;
+    HttpOverrides.global = _TimeoutHttpOverrides();
+    addTearDown(() => HttpOverrides.global = prevOverrides);
+
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 2.625;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(const SeniorSyncApp(skipAutoInit: true));
+    await tester.pumpAndSettle();
+
+    final createBtn = find.text('Create New Account');
+    await tester.ensureVisible(createBtn);
+    await tester.tap(createBtn);
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Full Name'),
+      'Grace Miller',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Email Address'),
+      'grace@seniorsync.app',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Password'),
+      'GraceSync2026!',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Confirm Password'),
+      'GraceSync2026!',
+    );
+
+    final submitBtn = find.widgetWithText(ElevatedButton, 'Create Account');
+    await tester.drag(
+        find.byType(SingleChildScrollView).last, const Offset(0, -400));
+    await tester.pumpAndSettle();
+    await tester.tap(submitBtn);
+    await tester.pumpAndSettle();
+
+    // User lands immediately on their personalized dashboard (no TimeoutException error!)
+    expect(find.text('Quick Shortcuts'), findsOneWidget);
+    expect(find.textContaining('Grace'), findsWidgets);
   });
 }

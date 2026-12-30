@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:uuid/uuid.dart';
 import '../data/demo_data.dart';
 import '../models/models.dart';
 import '../services/api_client.dart';
@@ -12,6 +13,7 @@ class AuthProvider extends ChangeNotifier {
   bool _isDemoMode = false;
   bool _isLoading = false;
   String? _error;
+  String? _notice;
 
   AuthProvider({required this.apiClient, required this._storage});
 
@@ -21,6 +23,14 @@ class AuthProvider extends ChangeNotifier {
   bool get isAuthenticated => _user != null;
   bool get isAdmin => _user?.isAdmin ?? false;
   String? get error => _error;
+  String? get notice => _notice;
+
+  void clearNotice() {
+    if (_notice != null) {
+      _notice = null;
+      notifyListeners();
+    }
+  }
 
   void clearError() {
     if (_error != null) {
@@ -68,12 +78,17 @@ class AuthProvider extends ChangeNotifier {
   Future<bool> login(String email, String password) async {
     _isLoading = true;
     _error = null;
+    _notice = null;
     notifyListeners();
     try {
-      final res = await apiClient.post('/auth/login', {
-        'email': email.trim(),
-        'password': password,
-      });
+      final res = await apiClient.post(
+        '/auth/login',
+        {
+          'email': email.trim(),
+          'password': password,
+        },
+        const Duration(seconds: 6),
+      );
       final token = res['token']?.toString() ?? '';
       final userJson = res['user'] as Map<String, dynamic>;
       apiClient.token = token;
@@ -88,6 +103,24 @@ class AuthProvider extends ChangeNotifier {
       notifyListeners();
       return true;
     } on ApiException catch (e) {
+      if (e.isNetworkError) {
+        final localUser = await _storage.verifyLocalAccount(email, password);
+        if (localUser != null) {
+          _user = UserProfile.fromJson(localUser);
+          _isDemoMode = true;
+          apiClient.token = null;
+          _notice =
+              'Server unreachable — signed in to your offline account on this device.';
+          await _storage.saveSession(
+            token: 'demo-local',
+            userJson: localUser,
+            demoMode: true,
+          );
+          _isLoading = false;
+          notifyListeners();
+          return true;
+        }
+      }
       _error = e.message;
       _isLoading = false;
       notifyListeners();
@@ -108,14 +141,23 @@ class AuthProvider extends ChangeNotifier {
   }) async {
     _isLoading = true;
     _error = null;
+    _notice = null;
     notifyListeners();
+    final cleanName = name.trim();
+    final cleanEmail = email.trim().toLowerCase();
+    final cleanPhone = phone.trim();
+
     try {
-      final res = await apiClient.post('/auth/register', {
-        'name': name.trim(),
-        'email': email.trim(),
-        'password': password,
-        'phone': phone.trim(),
-      });
+      final res = await apiClient.post(
+        '/auth/register',
+        {
+          'name': cleanName,
+          'email': cleanEmail,
+          'password': password,
+          'phone': cleanPhone,
+        },
+        const Duration(seconds: 6),
+      );
       final token = res['token']?.toString() ?? '';
       final userJson = res['user'] as Map<String, dynamic>;
       apiClient.token = token;
@@ -130,6 +172,40 @@ class AuthProvider extends ChangeNotifier {
       notifyListeners();
       return true;
     } on ApiException catch (e) {
+      // Only fall back to local offline registration when the server is unreachable.
+      // Server-returned errors (e.g. 409 duplicate email, 400 validation) are surfaced directly.
+      if (e.isNetworkError) {
+        if (await _storage.localEmailExists(cleanEmail)) {
+          _error = 'An account with this email already exists on this device.';
+          _isLoading = false;
+          notifyListeners();
+          return false;
+        }
+        final localProfile = UserProfile(
+          id: const Uuid().v4(),
+          name: cleanName,
+          email: cleanEmail,
+          role: 'user',
+          active: true,
+          phone: cleanPhone,
+          createdAt: DateTime.now(),
+        );
+        final json = localProfile.toJson();
+        await _storage.saveLocalAccount(userJson: json, password: password);
+        await _storage.saveSession(
+          token: 'demo-local',
+          userJson: json,
+          demoMode: true,
+        );
+        apiClient.token = null;
+        _user = localProfile;
+        _isDemoMode = true;
+        _notice =
+            'Server unreachable — account created in offline mode on this device.';
+        _isLoading = false;
+        notifyListeners();
+        return true;
+      }
       _error = e.message;
       _isLoading = false;
       notifyListeners();

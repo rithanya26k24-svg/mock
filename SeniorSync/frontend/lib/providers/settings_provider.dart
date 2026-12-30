@@ -51,11 +51,10 @@ class SettingsProvider extends ChangeNotifier {
   }
 
   Future<bool> updateBaseUrl(String newUrl) async {
-    final trimmed = newUrl.trim();
-    if (trimmed.isEmpty) return false;
-    _baseUrl = trimmed;
-    apiClient.baseUrl = trimmed;
-    await _storage.setBaseUrl(trimmed);
+    final normalized = ApiClient.normalizeBaseUrl(newUrl);
+    _baseUrl = normalized;
+    apiClient.baseUrl = normalized;
+    await _storage.setBaseUrl(normalized);
     notifyListeners();
     return pingServer();
   }

@@ -90,12 +90,12 @@ class AppDataProvider extends ChangeNotifier {
     return matching;
   }
 
-  void loadDemoData() {
+  void loadDemoData({UserProfile? user}) {
     _demoMode = true;
     _isOfflineFallback = false;
     _lastError = null;
     _serverGreeting = null;
-    _seniorProfile = DemoData.seniorProfile;
+    _seniorProfile = user ?? DemoData.seniorProfile;
     _medications = List.of(DemoData.medications);
     _vitals = List.of(DemoData.vitals);
     _appointments = List.of(DemoData.appointments);
@@ -132,7 +132,10 @@ class AppDataProvider extends ChangeNotifier {
     _demoMode = isDemoMode;
     if (isDemoMode) {
       if (_medications.isEmpty) {
-        loadDemoData();
+        loadDemoData(user: fallbackUser);
+      } else if (fallbackUser != null) {
+        _seniorProfile = fallbackUser;
+        notifyListeners();
       }
       return;
     }
