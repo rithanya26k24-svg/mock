@@ -70,7 +70,10 @@ class _AdminShellState extends State<AdminShell> {
                     ),
                     const SizedBox(height: 20),
                     ElevatedButton(
-                      onPressed: () => auth.logout(),
+                      onPressed: () {
+                        context.read<AdminDataProvider>().clear();
+                        auth.logout();
+                      },
                       child: const Text('Sign Out'),
                     ),
                   ],

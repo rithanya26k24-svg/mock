@@ -29,10 +29,21 @@ class _LoginScreenState extends State<LoginScreen> {
   Future<void> _submit() async {
     FocusScope.of(context).unfocus();
     if (!(_formKey.currentState?.validate() ?? false)) return;
-    await context.read<AuthProvider>().login(
-          _emailCtrl.text,
-          _passwordCtrl.text,
-        );
+    final auth = context.read<AuthProvider>();
+    final ok = await auth.login(
+      _emailCtrl.text,
+      _passwordCtrl.text,
+    );
+    if (ok && mounted && auth.notice != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: AppColors.amber,
+          content: Text(auth.notice!),
+          duration: const Duration(seconds: 4),
+        ),
+      );
+      auth.clearNotice();
+    }
   }
 
   void _openRegister() {

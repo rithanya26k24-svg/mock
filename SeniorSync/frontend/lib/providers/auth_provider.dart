@@ -104,7 +104,9 @@ class AuthProvider extends ChangeNotifier {
       return true;
     } on ApiException catch (e) {
       if (e.isNetworkError) {
-        final localUser = await _storage.verifyLocalAccount(email, password);
+        final cleanEmail = email.trim().toLowerCase();
+        // 1. Check any account created locally while offline.
+        final localUser = await _storage.verifyLocalAccount(cleanEmail, password);
         if (localUser != null) {
           _user = UserProfile.fromJson(localUser);
           _isDemoMode = true;
@@ -116,6 +118,23 @@ class AuthProvider extends ChangeNotifier {
             userJson: localUser,
             demoMode: true,
           );
+          _isLoading = false;
+          notifyListeners();
+          return true;
+        }
+        // 2. Allow seeded demo accounts to work offline if backend is unreachable.
+        if (cleanEmail == 'user@seniorsync.app' &&
+            password == 'SeniorSync2026!') {
+          await enterDemoMode(asAdmin: false);
+          _notice = 'Server unreachable — opened User Demo Mode.';
+          _isLoading = false;
+          notifyListeners();
+          return true;
+        }
+        if (cleanEmail == 'admin@seniorsync.app' &&
+            password == 'AdminSync2026!') {
+          await enterDemoMode(asAdmin: true);
+          _notice = 'Server unreachable — opened Admin Demo Mode.';
           _isLoading = false;
           notifyListeners();
           return true;

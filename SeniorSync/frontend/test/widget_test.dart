@@ -327,5 +327,120 @@ void main() {
     // User lands immediately on their personalized dashboard (no TimeoutException error!)
     expect(find.text('Quick Shortcuts'), findsOneWidget);
     expect(find.textContaining('Grace'), findsWidgets);
+
+    // Dismiss the offline-mode notice SnackBar before tapping Sign Out
+    await tester.tap(find.text('Family'));
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 6));
+    await tester.pumpAndSettle();
+    await tester.drag(find.byType(ListView).last, const Offset(0, -600));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Sign Out'));
+    await tester.pumpAndSettle();
+    expect(find.text('Sign In'), findsWidgets);
+
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Email Address'),
+      'grace@seniorsync.app',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Password'),
+      'GraceSync2026!',
+    );
+    await tester.tap(find.widgetWithText(ElevatedButton, 'Sign In'));
+    await tester.pumpAndSettle();
+    expect(find.text('Quick Shortcuts'), findsOneWidget);
+    expect(find.textContaining('Grace'), findsWidgets);
+  });
+
+  testWidgets('Form login works for both Admin and User credentials offline',
+      (WidgetTester tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final prevOverrides = HttpOverrides.current;
+    HttpOverrides.global = _TimeoutHttpOverrides();
+    addTearDown(() => HttpOverrides.global = prevOverrides);
+
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 2.625;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(const SeniorSyncApp(skipAutoInit: true));
+    await tester.pumpAndSettle();
+
+    // 1. Admin form login -> Admin Console -> Sign Out
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Email Address'),
+      'admin@seniorsync.app',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Password'),
+      'AdminSync2026!',
+    );
+    await tester.tap(find.widgetWithText(ElevatedButton, 'Sign In'));
+    await tester.pumpAndSettle();
+    expect(find.text('Admin Console'), findsOneWidget);
+
+    await tester.tap(find.text('Settings'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Sign Out'));
+    await tester.pumpAndSettle();
+    expect(find.text('Sign In'), findsWidgets);
+
+    // 2. User form login -> User Dashboard
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Email Address'),
+      'user@seniorsync.app',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Password'),
+      'SeniorSync2026!',
+    );
+    await tester.tap(find.widgetWithText(ElevatedButton, 'Sign In'));
+    await tester.pumpAndSettle();
+    expect(find.text('Quick Shortcuts'), findsOneWidget);
+    expect(find.text('Admin Console'), findsNothing);
+  });
+
+  testWidgets('Admin Attendance Reports segments and Member filters work',
+      (WidgetTester tester) async {
+    SharedPreferences.setMockInitialValues({});
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 2.625;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(const SeniorSyncApp(skipAutoInit: true));
+    await tester.pumpAndSettle();
+
+    final demoAdminBtn = find.text('Demo Admin');
+    await tester.ensureVisible(demoAdminBtn);
+    await tester.tap(demoAdminBtn);
+    await tester.pumpAndSettle();
+
+    // Check all 3 Attendance Report segments
+    await tester.tap(find.text('Attendance Reports'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('By Member'));
+    await tester.pumpAndSettle();
+    expect(find.text('Margaret Chen'), findsWidgets);
+    await tester.tap(find.text('Records'));
+    await tester.pumpAndSettle();
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
+    // Check Member filters + Edit Profile sheet
+    await tester.tap(find.text('Members'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Admins'));
+    await tester.pumpAndSettle();
+    expect(find.text('Admin Eleanor'), findsWidgets);
+    await tester.tap(find.text('All'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Admin Eleanor').first);
+    await tester.pumpAndSettle();
+    expect(find.text('Edit Member'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
   });
 }
