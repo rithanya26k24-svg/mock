@@ -4,14 +4,146 @@ class DemoData {
   static UserProfile get seniorProfile => const UserProfile(
         id: 'user-senior-margaret',
         name: 'Margaret Chen',
-        email: 'margaret@seniorsync.app',
-        role: 'senior',
+        email: 'user@seniorsync.app',
+        role: 'user',
         age: 74,
         phone: '+1-555-0101',
         bloodType: 'O+',
+        address: '142 Oakridge Avenue, Apt 3B',
+        bio: 'Retired librarian who enjoys morning walks, gardening, and Sunday family lunches.',
+        emergencyContactName: 'David Chen (Son)',
+        emergencyContactPhone: '+1-555-0199',
         medicalNotes:
             'Mild hypertension, Type 2 diabetes managed with diet & oral medication. Penicillin allergy.',
       );
+
+  static UserProfile get adminProfile => const UserProfile(
+        id: 'admin-eleanor',
+        name: 'Admin Eleanor',
+        email: 'admin@seniorsync.app',
+        role: 'admin',
+        phone: '+1-555-0199',
+      );
+
+  static List<UserProfile> get adminUsersList => [
+        UserProfile(
+          id: 'user-helen-diaz',
+          name: 'Helen Diaz',
+          email: 'helen.diaz@seniorsync.app',
+          role: 'user',
+          age: 71,
+          phone: '+1-555-0163',
+          createdAt: DateTime.now().subtract(const Duration(hours: 18)),
+        ),
+        UserProfile(
+          id: 'user-arthur-lee',
+          name: 'Arthur Lee',
+          email: 'arthur.lee@seniorsync.app',
+          role: 'user',
+          age: 79,
+          phone: '+1-555-0148',
+          createdAt: DateTime.now().subtract(const Duration(days: 3)),
+        ),
+        UserProfile(
+          id: 'user-senior-margaret',
+          name: 'Margaret Chen',
+          email: 'user@seniorsync.app',
+          role: 'user',
+          age: 74,
+          phone: '+1-555-0101',
+          bloodType: 'O+',
+          createdAt: DateTime.now().subtract(const Duration(days: 12)),
+        ),
+        UserProfile(
+          id: 'admin-eleanor',
+          name: 'Admin Eleanor',
+          email: 'admin@seniorsync.app',
+          role: 'admin',
+          phone: '+1-555-0199',
+          createdAt: DateTime.now().subtract(const Duration(days: 45)),
+        ),
+      ];
+
+  static List<CommunityEvent> get communityEvents {
+    final now = DateTime.now();
+    DateTime ahead(int days, int hour, [int minute = 0]) =>
+        DateTime(now.year, now.month, now.day + days, hour, minute);
+
+    return [
+      CommunityEvent(
+        id: 'adm-ev-1',
+        title: 'Annual Cardiac Checkup Camp',
+        description:
+            'Complimentary blood pressure, pulse, and ECG screenings conducted by licensed cardiologists.',
+        provider: 'Dr. Elena Patel',
+        specialty: 'Health Screening',
+        venue: 'Bayview Health Center, Suite 402',
+        capacity: 60,
+        imageUrl: '',
+        published: true,
+        dateTime: ahead(1, 10, 30),
+      ),
+      CommunityEvent(
+        id: 'adm-ev-2',
+        title: 'Community Morning Yoga',
+        description:
+            'Gentle chair yoga and balance stretching designed specifically for older adults.',
+        provider: 'Oakridge Senior Center',
+        specialty: 'Wellness Event',
+        venue: 'Main Hall, Room B',
+        capacity: 30,
+        imageUrl: '',
+        published: true,
+        dateTime: ahead(3, 9, 0),
+      ),
+      CommunityEvent(
+        id: 'adm-ev-3',
+        title: 'Seasonal Flu Vaccination Clinic',
+        description:
+            'Walk-in flu shots available for all registered SeniorSync members. Please bring your ID card.',
+        provider: 'SeniorSync Care Team',
+        specialty: 'Immunization',
+        venue: 'Oakridge Community Hall',
+        capacity: 120,
+        imageUrl: '',
+        published: true,
+        dateTime: ahead(5, 9, 30),
+      ),
+    ];
+  }
+
+  static List<AppointmentItem> get adminEvents => communityEvents
+      .map(
+        (e) => AppointmentItem(
+          id: e.id,
+          title: e.title,
+          provider: e.provider,
+          specialty: e.specialty,
+          location: e.venue,
+          dateTime: e.dateTime,
+          notes: e.description,
+          completed: e.completed,
+        ),
+      )
+      .toList();
+
+  static List<SafetyAlert> get adminAlerts => [
+        SafetyAlert(
+          id: 'alert-demo-1',
+          type: 'sos',
+          message: 'Margaret Chen requested a quick check-in callback.',
+          status: 'active',
+          createdAt: DateTime.now().subtract(const Duration(minutes: 25)),
+        ),
+        SafetyAlert(
+          id: 'alert-demo-2',
+          type: 'check_in_help',
+          message: 'Arthur Lee logged "Need Help" on morning check-in.',
+          status: 'resolved',
+          createdAt: DateTime.now().subtract(const Duration(hours: 6)),
+          resolvedAt: DateTime.now().subtract(const Duration(hours: 5)),
+        ),
+      ];
 
   static List<MedicationItem> get medications => const [
         MedicationItem(
@@ -166,6 +298,119 @@ class DemoData {
         mood: 'great',
         note: 'Slept well and took my morning medicine on time.',
         createdAt: now.subtract(const Duration(days: 1)),
+      ),
+    ];
+  }
+
+  static List<AnnouncementItem> get announcements {
+    final now = DateTime.now();
+    return [
+      AnnouncementItem(
+        id: 'ann-1',
+        title: 'Seasonal Flu Vaccination Clinic',
+        message:
+            'Complimentary flu shots are available this Friday from 9:00 AM to 2:00 PM at Oakridge Community Hall.',
+        category: 'Health',
+        priority: 'important',
+        pinned: true,
+        author: 'Admin Eleanor',
+        createdAt: DateTime(now.year, now.month, now.day, 7, 30),
+      ),
+      AnnouncementItem(
+        id: 'ann-3',
+        title: 'Stay Hydrated During Warm Afternoons',
+        message:
+            'Keep a glass of water nearby and avoid long outdoor walks between 12 PM and 3 PM.',
+        category: 'Wellness',
+        priority: 'important',
+        pinned: false,
+        author: 'Care Team',
+        createdAt: now.subtract(const Duration(days: 1)),
+      ),
+      AnnouncementItem(
+        id: 'ann-2',
+        title: 'Morning Walking Club Update',
+        message:
+            'Starting Monday, the walking group meets at 8:00 AM near the Garden Pavilion.',
+        category: 'Community',
+        priority: 'info',
+        pinned: false,
+        author: 'SeniorSync Team',
+        createdAt: now.subtract(const Duration(days: 2)),
+      ),
+    ];
+  }
+
+  static List<DashboardNotification> get notifications {
+    final now = DateTime.now();
+    return [
+      DashboardNotification(
+        id: 'notif-1',
+        type: 'event_reminder',
+        title: 'Tomorrow: Annual Cardiac Checkup',
+        message: '10:30 AM with Dr. Elena Patel at Bayview Health Center.',
+        scheduledFor: now.add(const Duration(days: 1)),
+        read: false,
+        createdAt: now.subtract(const Duration(hours: 1)),
+      ),
+      DashboardNotification(
+        id: 'notif-2',
+        type: 'event_reminder',
+        title: 'Upcoming: Community Morning Yoga',
+        message: 'Starts in 3 days at 9:00 AM in Main Hall, Room B.',
+        scheduledFor: now.add(const Duration(days: 3)),
+        read: false,
+        createdAt: now.subtract(const Duration(minutes: 40)),
+      ),
+      DashboardNotification(
+        id: 'notif-3',
+        type: 'announcement',
+        title: 'Important: Seasonal Flu Clinic',
+        message: 'Complimentary vaccination registration is now open.',
+        scheduledFor: now,
+        read: true,
+        createdAt: now.subtract(const Duration(days: 1)),
+      ),
+    ];
+  }
+
+  static List<AttendanceRecord> get attendance {
+    final now = DateTime.now();
+    String key(DateTime d) =>
+        '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+
+    return [
+      AttendanceRecord(
+        id: 'att-4',
+        eventTitle: 'Morning Wellness Check-In',
+        date: key(now.subtract(const Duration(days: 1))),
+        status: 'present',
+        note: 'Participated in walking club.',
+        recordedAt: now.subtract(const Duration(days: 1)),
+      ),
+      AttendanceRecord(
+        id: 'att-3',
+        eventTitle: 'Nutrition Workshop',
+        date: key(now.subtract(const Duration(days: 2))),
+        status: 'excused',
+        note: 'Lab appointment conflict.',
+        recordedAt: now.subtract(const Duration(days: 2)),
+      ),
+      AttendanceRecord(
+        id: 'att-2',
+        eventTitle: 'Morning Wellness Check-In',
+        date: key(now.subtract(const Duration(days: 3))),
+        status: 'present',
+        note: 'Checked in on time.',
+        recordedAt: now.subtract(const Duration(days: 3)),
+      ),
+      AttendanceRecord(
+        id: 'att-1',
+        eventTitle: 'Morning Wellness Check-In',
+        date: key(now.subtract(const Duration(days: 4))),
+        status: 'present',
+        note: 'Attended morning stretch group.',
+        recordedAt: now.subtract(const Duration(days: 4)),
       ),
     ];
   }

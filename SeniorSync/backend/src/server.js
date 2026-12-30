@@ -6,6 +6,9 @@ const { connectMongo, isMongoConnected } = require('./db/mongo');
 const { seedDemoUsers } = require('./db/seedUsers');
 
 const authRoutes = require('./routes/auth');
+const adminRoutes = require('./routes/admin');
+const eventsRoutes = require('./routes/events');
+const profileRoutes = require('./routes/profile');
 const dashboardRoutes = require('./routes/dashboard');
 const medicationRoutes = require('./routes/medications');
 const vitalRoutes = require('./routes/vitals');
@@ -13,6 +16,9 @@ const appointmentRoutes = require('./routes/appointments');
 const contactRoutes = require('./routes/contacts');
 const checkinRoutes = require('./routes/checkins');
 const alertRoutes = require('./routes/alerts');
+const announcementRoutes = require('./routes/announcements');
+const attendanceRoutes = require('./routes/attendance');
+const notificationRoutes = require('./routes/notifications');
 
 function createApp() {
   loadDb(); // Ensure local domain seed store is initialized.
@@ -31,6 +37,9 @@ function createApp() {
   });
 
   app.use('/api/auth', authRoutes);
+  app.use('/api/admin', adminRoutes);
+  app.use('/api/events', eventsRoutes);
+  app.use('/api/profile', profileRoutes);
   app.use('/api/dashboard', dashboardRoutes);
   app.use('/api/medications', medicationRoutes);
   app.use('/api/vitals', vitalRoutes);
@@ -38,6 +47,9 @@ function createApp() {
   app.use('/api/contacts', contactRoutes);
   app.use('/api/checkins', checkinRoutes);
   app.use('/api/alerts', alertRoutes);
+  app.use('/api/announcements', announcementRoutes);
+  app.use('/api/attendance', attendanceRoutes);
+  app.use('/api/notifications', notificationRoutes);
 
   app.use((_req, res) => {
     res.status(404).json({ error: 'Endpoint not found' });
@@ -71,8 +83,8 @@ async function startServer() {
       `SeniorSync API listening on http://${config.host}:${config.port}`
     );
     console.log('Health check: /api/health');
-    console.log('Demo senior login: margaret@seniorsync.app / SeniorSync2026!');
-    console.log('Demo caregiver login: david@seniorsync.app / SeniorSync2026!');
+    console.log('Demo user login: user@seniorsync.app / SeniorSync2026!');
+    console.log('Demo admin login: admin@seniorsync.app / AdminSync2026!');
   });
 }
 

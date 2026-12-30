@@ -38,7 +38,7 @@ router.post('/register', async (req, res) => {
   if (!ensureDb(res)) return;
 
   try {
-    const { name, email, password, role, phone, age, bloodType, medicalNotes } =
+    const { name, email, password, phone, age, bloodType, medicalNotes } =
       req.body || {};
 
     const cleanName = typeof name === 'string' ? name.trim() : '';
@@ -71,11 +71,13 @@ router.post('/register', async (req, res) => {
 
     const passwordHash = await User.hashPassword(rawPassword);
 
+    // Public self-registration ALWAYS assigns the standard 'user' role.
+    // Admin privileges can only be granted by an existing administrator.
     const newUser = await User.create({
       name: cleanName,
       email: cleanEmail,
       passwordHash,
-      role: role === 'caregiver' ? 'caregiver' : 'senior',
+      role: 'user',
       phone: typeof phone === 'string' ? phone.trim() : '',
       age: age !== undefined && age !== null && age !== '' ? Number(age) : null,
       bloodType: typeof bloodType === 'string' ? bloodType.trim() : '',
@@ -134,6 +136,12 @@ router.post('/login', async (req, res) => {
     const isMatch = await userDoc.comparePassword(rawPassword);
     if (!isMatch) {
       return res.status(401).json({ error: 'Invalid email or password.' });
+    }
+    if (userDoc.active === false) {
+      return res.status(403).json({
+        error:
+          'Your account has been deactivated. Please contact an administrator.',
+      });
     }
 
     const token = issueToken(userDoc);

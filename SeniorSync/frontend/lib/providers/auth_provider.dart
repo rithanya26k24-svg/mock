@@ -19,6 +19,7 @@ class AuthProvider extends ChangeNotifier {
   bool get isDemoMode => _isDemoMode;
   bool get isLoading => _isLoading;
   bool get isAuthenticated => _user != null;
+  bool get isAdmin => _user?.isAdmin ?? false;
   String? get error => _error;
 
   void clearError() {
@@ -103,7 +104,6 @@ class AuthProvider extends ChangeNotifier {
     required String name,
     required String email,
     required String password,
-    required String role,
     String phone = '',
   }) async {
     _isLoading = true;
@@ -114,7 +114,6 @@ class AuthProvider extends ChangeNotifier {
         'name': name.trim(),
         'email': email.trim(),
         'password': password,
-        'role': role,
         'phone': phone.trim(),
       });
       final token = res['token']?.toString() ?? '';
@@ -143,17 +142,62 @@ class AuthProvider extends ChangeNotifier {
     }
   }
 
-  Future<void> enterDemoMode() async {
+  Future<void> enterDemoMode({bool asAdmin = false}) async {
     _error = null;
     _isDemoMode = true;
-    _user = DemoData.seniorProfile;
+    _user = asAdmin ? DemoData.adminProfile : DemoData.seniorProfile;
     apiClient.token = null;
     await _storage.saveSession(
-      token: 'demo',
+      token: asAdmin ? 'demo-admin' : 'demo',
       userJson: _user!.toJson(),
       demoMode: true,
     );
     notifyListeners();
+  }
+
+  Future<String?> updateProfile(Map<String, dynamic> fields) async {
+    if (_user == null) return 'Not signed in.';
+
+    if (_isDemoMode) {
+      _user = _user!.copyWith(
+        name: fields['name'] as String?,
+        email: fields['email'] as String?,
+        phone: fields['phone'] as String?,
+        age: fields['age'] is int
+            ? fields['age'] as int
+            : int.tryParse(fields['age']?.toString() ?? ''),
+        bloodType: fields['bloodType'] as String?,
+        address: fields['address'] as String?,
+        bio: fields['bio'] as String?,
+        emergencyContactName: fields['emergencyContactName'] as String?,
+        emergencyContactPhone: fields['emergencyContactPhone'] as String?,
+        medicalNotes: fields['medicalNotes'] as String?,
+      );
+      await _storage.saveSession(
+        token: 'demo',
+        userJson: _user!.toJson(),
+        demoMode: true,
+      );
+      notifyListeners();
+      return null;
+    }
+
+    try {
+      final res = await apiClient.put('/profile', fields);
+      if (res['user'] is Map<String, dynamic>) {
+        _user = UserProfile.fromJson(res['user'] as Map<String, dynamic>);
+        final token = apiClient.token ?? (await _storage.getToken()) ?? '';
+        await _storage.saveSession(
+          token: token,
+          userJson: _user!.toJson(),
+          demoMode: false,
+        );
+        notifyListeners();
+      }
+      return null;
+    } catch (e) {
+      return e.toString();
+    }
   }
 
   Future<void> logout() async {

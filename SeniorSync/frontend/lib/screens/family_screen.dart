@@ -8,6 +8,7 @@ import '../providers/settings_provider.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common_widgets.dart';
 import '../widgets/responsive_layout.dart';
+import 'profile_view_screen.dart';
 
 class FamilyScreen extends StatelessWidget {
   const FamilyScreen({super.key});
@@ -172,55 +173,65 @@ class FamilyScreen extends StatelessWidget {
           36,
         ),
         children: [
-          // Profile Card
+          // Profile Card (tap to view/edit full profile)
           Card(
-            child: Padding(
-              padding: const EdgeInsets.all(18),
-              child: Row(
-                children: [
-                  CircleAvatar(
-                    radius: 28,
-                    backgroundColor: AppColors.primaryLight,
-                    child: Text(
-                      (user?.firstName ?? 'S').substring(0, 1).toUpperCase(),
-                      style: const TextStyle(
-                        fontSize: 24,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.primaryDark,
+            child: InkWell(
+              borderRadius: BorderRadius.circular(20),
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => const ProfileViewScreen(),
+                ),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.all(18),
+                child: Row(
+                  children: [
+                    CircleAvatar(
+                      radius: 28,
+                      backgroundColor: AppColors.primaryLight,
+                      child: Text(
+                        (user?.firstName ?? 'S').substring(0, 1).toUpperCase(),
+                        style: const TextStyle(
+                          fontSize: 24,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.primaryDark,
+                        ),
                       ),
                     ),
-                  ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          user?.name ?? 'SeniorSync Member',
-                          style: Theme.of(context).textTheme.titleLarge,
-                        ),
-                        Text(
-                          user?.email ?? '',
-                          style: Theme.of(context).textTheme.bodyMedium,
-                        ),
-                        const SizedBox(height: 6),
-                        StatusBadge(
-                          label: auth.isDemoMode
-                              ? 'Offline Demo Mode'
-                              : (user?.role == 'caregiver'
-                                  ? 'Caregiver Account'
-                                  : 'Senior Account'),
-                          color: auth.isDemoMode
-                              ? AppColors.amber
-                              : AppColors.primaryDark,
-                          backgroundColor: auth.isDemoMode
-                              ? AppColors.amberLight
-                              : AppColors.primaryLight,
-                        ),
-                      ],
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            user?.name ?? 'SeniorSync Member',
+                            style: Theme.of(context).textTheme.titleLarge,
+                          ),
+                          Text(
+                            user?.email ?? '',
+                            style: Theme.of(context).textTheme.bodyMedium,
+                          ),
+                          const SizedBox(height: 6),
+                          StatusBadge(
+                            label: auth.isDemoMode
+                                ? 'User (Demo Mode)'
+                                : (user?.isAdmin == true
+                                    ? 'Administrator'
+                                    : 'User Account'),
+                            color: auth.isDemoMode
+                                ? AppColors.amber
+                                : AppColors.primaryDark,
+                            backgroundColor: auth.isDemoMode
+                                ? AppColors.amberLight
+                                : AppColors.primaryLight,
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
-                ],
+                    const Icon(Icons.chevron_right_rounded,
+                        color: AppColors.textMuted),
+                  ],
+                ),
               ),
             ),
           ),

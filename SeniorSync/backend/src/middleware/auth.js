@@ -33,15 +33,37 @@ async function authRequired(req, res, next) {
       return res.status(401).json({ error: 'Account no longer exists' });
     }
     const safeUser = userDoc.toSafeObject();
+    if (safeUser.active === false) {
+      return res.status(403).json({
+        error: 'Your account has been deactivated. Please contact an administrator.',
+      });
+    }
     req.user = safeUser;
-    req.targetUserId =
-      safeUser.role === 'caregiver' && safeUser.linkedSeniorId
-        ? safeUser.linkedSeniorId
-        : safeUser.id;
+    req.targetUserId = safeUser.linkedSeniorId || safeUser.id;
     return next();
   } catch (_) {
     return res.status(401).json({ error: 'Invalid authentication token' });
   }
 }
 
-module.exports = { authRequired };
+/**
+ * Role-based access control middleware.
+ * Checks the live user role loaded from MongoDB (never trusts stale client claims).
+ */
+function requireRole(...allowedRoles) {
+  return (req, res, next) => {
+    if (!req.user) {
+      return res.status(401).json({ error: 'Authentication required' });
+    }
+    if (!allowedRoles.includes(req.user.role)) {
+      return res.status(403).json({
+        error: `Forbidden: requires role ${allowedRoles.join(' or ')}.`,
+      });
+    }
+    return next();
+  };
+}
+
+const requireAdmin = requireRole('admin');
+
+module.exports = { authRequired, requireRole, requireAdmin };

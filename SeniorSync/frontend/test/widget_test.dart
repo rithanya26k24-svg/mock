@@ -4,7 +4,7 @@ import 'package:seniorsync/main.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
-  testWidgets('SeniorSync renders sign-in, enters demo mode, and navigates tabs',
+  testWidgets('User login redirects to user dashboard and navigates all 5 tabs',
       (WidgetTester tester) async {
     SharedPreferences.setMockInitialValues({});
     tester.view.physicalSize = const Size(1080, 2400);
@@ -16,15 +16,50 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('SeniorSync'), findsOneWidget);
-    final demoBtn = find.text('Try Offline Demo Mode');
-    expect(demoBtn, findsOneWidget);
-
-    await tester.ensureVisible(demoBtn);
-    await tester.tap(demoBtn);
+    final demoUserBtn = find.text('Demo User');
+    await tester.ensureVisible(demoUserBtn);
+    await tester.tap(demoUserBtn);
     await tester.pumpAndSettle();
 
+    // User sees personal dashboard with shortcuts, reminders, announcements & events
+    expect(find.text('Quick Shortcuts'), findsOneWidget);
+    expect(find.text('Calendar'), findsWidgets);
+    expect(find.text('Attendance'), findsOneWidget);
+    expect(find.text('Profile'), findsOneWidget);
     expect(find.text('Emergency SOS'), findsOneWidget);
+    expect(find.text('Admin Console'), findsNothing);
     expect(find.byType(NavigationBar), findsOneWidget);
+
+    // Tap Attendance shortcut and verify Attendance screen opens
+    await tester.tap(find.text('Attendance'));
+    await tester.pumpAndSettle();
+    expect(find.text('Attendance Rate'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
+    // Tap Profile shortcut, view profile, edit name & save
+    await tester.tap(find.text('Profile'));
+    await tester.pumpAndSettle();
+    expect(find.text('My Profile'), findsOneWidget);
+    await tester.tap(find.text('Edit'));
+    await tester.pumpAndSettle();
+    expect(find.text('Edit Profile'), findsOneWidget);
+
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Full Name'),
+      'Margaret L. Chen',
+    );
+    final saveBtn = find.text('Save Changes');
+    await tester.drag(find.byType(ListView).last, const Offset(0, -700));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(saveBtn);
+    await tester.pumpAndSettle();
+    await tester.tap(saveBtn);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Margaret L. Chen'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
 
     await tester.tap(find.text('Meds'));
     await tester.pumpAndSettle();
@@ -36,11 +71,78 @@ void main() {
 
     await tester.tap(find.text('Schedule'));
     await tester.pumpAndSettle();
+    expect(find.text('Published Community Events'), findsOneWidget);
+    expect(find.text('Annual Cardiac Checkup Camp'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('Upcoming'),
+      300,
+      scrollable: find.byType(Scrollable).last,
+    );
     expect(find.text('Upcoming'), findsOneWidget);
 
     await tester.tap(find.text('Family'));
     await tester.pumpAndSettle();
     expect(find.text('Care Circle'), findsOneWidget);
+  });
+
+  testWidgets('Admin login redirects to separate Admin Console navigation',
+      (WidgetTester tester) async {
+    SharedPreferences.setMockInitialValues({});
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 2.625;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(const SeniorSyncApp(skipAutoInit: true));
+    await tester.pumpAndSettle();
+
+    final demoAdminBtn = find.text('Demo Admin');
+    await tester.ensureVisible(demoAdminBtn);
+    await tester.tap(demoAdminBtn);
+    await tester.pumpAndSettle();
+
+    // Admin sees Admin Console with stats, shortcuts, recent registrations & upcoming events
+    expect(find.text('Admin Console'), findsOneWidget);
+    expect(find.text('Total Members'), findsOneWidget);
+    expect(find.text('Total Events'), findsOneWidget);
+    expect(find.text('Attendance'), findsOneWidget);
+    expect(find.text('Manage Events'), findsOneWidget);
+    expect(find.text('Manage Members'), findsOneWidget);
+    expect(find.text('Recent Registrations'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('Upcoming Events'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('Upcoming Events'), findsOneWidget);
+    expect(find.text('Emergency SOS'), findsNothing);
+
+    await tester.tap(find.text('Events'));
+    await tester.pumpAndSettle();
+    expect(find.text('Event Management'), findsOneWidget);
+    expect(find.text('New Event'), findsOneWidget);
+    await tester.tap(find.text('New Event'));
+    await tester.pumpAndSettle();
+    expect(find.text('Create New Event'), findsOneWidget);
+    expect(find.text('Event Title'), findsOneWidget);
+    expect(find.text('Description'), findsOneWidget);
+    expect(find.text('Venue'), findsOneWidget);
+    expect(find.text('Capacity'), findsOneWidget);
+    expect(find.text('Event Image URL (optional)'), findsOneWidget);
+    await tester.tapAt(const Offset(20, 20)); // dismiss modal sheet
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Members'));
+    await tester.pumpAndSettle();
+    expect(find.text('User Management'), findsOneWidget);
+
+    await tester.tap(find.text('Alerts'));
+    await tester.pumpAndSettle();
+    expect(find.text('System Alerts'), findsOneWidget);
+
+    await tester.tap(find.text('Settings'));
+    await tester.pumpAndSettle();
+    expect(find.text('Admin Settings'), findsOneWidget);
   });
 
   testWidgets('SeniorSync adapts cleanly to compact Android phone (320dp)',
@@ -54,7 +156,7 @@ void main() {
     await tester.pumpWidget(const SeniorSyncApp(skipAutoInit: true));
     await tester.pumpAndSettle();
 
-    final demoBtn = find.text('Try Offline Demo Mode');
+    final demoBtn = find.text('Demo User');
     await tester.ensureVisible(demoBtn);
     await tester.tap(demoBtn);
     await tester.pumpAndSettle();
@@ -74,13 +176,13 @@ void main() {
     await tester.pumpWidget(const SeniorSyncApp(skipAutoInit: true));
     await tester.pumpAndSettle();
 
-    final demoBtn = find.text('Try Offline Demo Mode');
+    final demoBtn = find.text('Demo Admin');
     await tester.ensureVisible(demoBtn);
     await tester.tap(demoBtn);
     await tester.pumpAndSettle();
 
     expect(find.byType(NavigationRail), findsOneWidget);
-    expect(find.text('Emergency SOS'), findsOneWidget);
+    expect(find.text('Admin Console'), findsOneWidget);
   });
 
   testWidgets('SeniorSync navigates between Login and Registration screens',

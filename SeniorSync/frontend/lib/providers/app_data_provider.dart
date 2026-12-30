@@ -13,6 +13,7 @@ class AppDataProvider extends ChangeNotifier {
   bool _isOfflineFallback = false;
   String? _lastError;
 
+  String? _serverGreeting;
   UserProfile? _seniorProfile;
   List<MedicationItem> _medications = [];
   List<VitalReading> _vitals = [];
@@ -20,6 +21,10 @@ class AppDataProvider extends ChangeNotifier {
   List<CareContact> _contacts = [];
   List<WellnessCheckin> _checkins = [];
   List<SafetyAlert> _alerts = [];
+  List<AnnouncementItem> _announcements = [];
+  List<DashboardNotification> _notifications = [];
+  List<AttendanceRecord> _attendance = [];
+  List<CommunityEvent> _publishedEvents = [];
 
   AppDataProvider({required this.apiClient});
 
@@ -27,6 +32,7 @@ class AppDataProvider extends ChangeNotifier {
   bool get isSyncing => _isSyncing;
   bool get isOfflineFallback => _isOfflineFallback;
   String? get lastError => _lastError;
+  String? get serverGreeting => _serverGreeting;
 
   UserProfile? get seniorProfile => _seniorProfile;
   List<MedicationItem> get medications => List.unmodifiable(_medications);
@@ -35,6 +41,21 @@ class AppDataProvider extends ChangeNotifier {
   List<CareContact> get contacts => List.unmodifiable(_contacts);
   List<WellnessCheckin> get checkins => List.unmodifiable(_checkins);
   List<SafetyAlert> get alerts => List.unmodifiable(_alerts);
+  List<AnnouncementItem> get announcements => List.unmodifiable(_announcements);
+  List<DashboardNotification> get notifications =>
+      List.unmodifiable(_notifications);
+  List<DashboardNotification> get eventReminders =>
+      _notifications.where((n) => n.type == 'event_reminder').toList();
+  int get unreadNotificationsCount =>
+      _notifications.where((n) => !n.read).length;
+  List<AttendanceRecord> get attendance => List.unmodifiable(_attendance);
+  List<CommunityEvent> get publishedEvents =>
+      List.unmodifiable(_publishedEvents);
+  int get attendancePresentCount =>
+      _attendance.where((a) => a.status == 'present').length;
+  int get attendanceRate => _attendance.isEmpty
+      ? 100
+      : ((attendancePresentCount / _attendance.length) * 100).round();
 
   int get takenMedicationCount => _medications.where((m) => m.takenToday).length;
 
@@ -72,12 +93,17 @@ class AppDataProvider extends ChangeNotifier {
     _demoMode = true;
     _isOfflineFallback = false;
     _lastError = null;
+    _serverGreeting = null;
     _seniorProfile = DemoData.seniorProfile;
     _medications = List.of(DemoData.medications);
     _vitals = List.of(DemoData.vitals);
     _appointments = List.of(DemoData.appointments);
     _contacts = List.of(DemoData.contacts);
     _checkins = List.of(DemoData.checkins);
+    _announcements = List.of(DemoData.announcements);
+    _notifications = List.of(DemoData.notifications);
+    _attendance = List.of(DemoData.attendance);
+    _publishedEvents = List.of(DemoData.communityEvents);
     _alerts = [];
     notifyListeners();
   }
@@ -86,12 +112,17 @@ class AppDataProvider extends ChangeNotifier {
     _demoMode = false;
     _isOfflineFallback = false;
     _lastError = null;
+    _serverGreeting = null;
     _seniorProfile = null;
     _medications = [];
     _vitals = [];
     _appointments = [];
     _contacts = [];
     _checkins = [];
+    _announcements = [];
+    _notifications = [];
+    _attendance = [];
+    _publishedEvents = [];
     _alerts = [];
     notifyListeners();
   }
@@ -118,9 +149,14 @@ class AppDataProvider extends ChangeNotifier {
         apiClient.get('/contacts'),
         apiClient.get('/checkins'),
         apiClient.get('/alerts'),
+        apiClient.get('/announcements'),
+        apiClient.get('/notifications'),
+        apiClient.get('/attendance'),
+        apiClient.get('/events'),
       ]);
 
       final dash = results[0];
+      _serverGreeting = dash['greeting']?.toString();
       if (dash['senior'] is Map<String, dynamic>) {
         _seniorProfile =
             UserProfile.fromJson(dash['senior'] as Map<String, dynamic>);
@@ -152,6 +188,22 @@ class AppDataProvider extends ChangeNotifier {
           .map((e) => SafetyAlert.fromJson(e as Map<String, dynamic>))
           .toList();
 
+      _announcements = ((results[7]['announcements'] as List?) ?? [])
+          .map((e) => AnnouncementItem.fromJson(e as Map<String, dynamic>))
+          .toList();
+
+      _notifications = ((results[8]['notifications'] as List?) ?? [])
+          .map((e) => DashboardNotification.fromJson(e as Map<String, dynamic>))
+          .toList();
+
+      _attendance = ((results[9]['records'] as List?) ?? [])
+          .map((e) => AttendanceRecord.fromJson(e as Map<String, dynamic>))
+          .toList();
+
+      _publishedEvents = ((results[10]['events'] as List?) ?? [])
+          .map((e) => CommunityEvent.fromJson(e as Map<String, dynamic>))
+          .toList();
+
       _isOfflineFallback = false;
     } catch (e) {
       _lastError = e.toString();
@@ -164,9 +216,88 @@ class AppDataProvider extends ChangeNotifier {
         _appointments = List.of(DemoData.appointments);
         _contacts = List.of(DemoData.contacts);
         _checkins = List.of(DemoData.checkins);
+        _announcements = List.of(DemoData.announcements);
+        _notifications = List.of(DemoData.notifications);
+        _attendance = List.of(DemoData.attendance);
+        _publishedEvents = List.of(DemoData.communityEvents);
       }
     } finally {
       _isSyncing = false;
+      notifyListeners();
+    }
+  }
+
+  // --- Notifications & Event Reminders ---
+  Future<void> markNotificationRead(String id) async {
+    final idx = _notifications.indexWhere((n) => n.id == id);
+    if (idx == -1 || _notifications[idx].read) return;
+    _notifications[idx] = _notifications[idx].copyWith(read: true);
+    notifyListeners();
+    if (_demoMode || _isOfflineFallback) return;
+    try {
+      await apiClient.patch('/notifications/$id/read', {});
+    } catch (_) {
+      // Keep optimistic UI state cleanly.
+    }
+  }
+
+  Future<void> markAllNotificationsRead() async {
+    _notifications = _notifications.map((n) => n.copyWith(read: true)).toList();
+    notifyListeners();
+    if (_demoMode || _isOfflineFallback) return;
+    try {
+      await apiClient.post('/notifications/read-all', {});
+    } catch (_) {}
+  }
+
+  // --- Attendance ---
+  Future<void> markAttendance({
+    String eventTitle = 'Daily Wellness Check-In',
+    String status = 'present',
+    String note = '',
+  }) async {
+    final now = DateTime.now();
+    final dateKey =
+        '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+
+    if (_demoMode || _isOfflineFallback) {
+      final existingIdx = _attendance.indexWhere(
+        (r) =>
+            r.date == dateKey &&
+            r.eventTitle.toLowerCase() == eventTitle.toLowerCase(),
+      );
+      final rec = AttendanceRecord(
+        id: existingIdx != -1 ? _attendance[existingIdx].id : _uuid.v4(),
+        eventTitle: eventTitle,
+        date: dateKey,
+        status: status,
+        note: note,
+        recordedAt: now,
+      );
+      if (existingIdx != -1) {
+        _attendance[existingIdx] = rec;
+      } else {
+        _attendance.insert(0, rec);
+      }
+      notifyListeners();
+      return;
+    }
+
+    final res = await apiClient.post('/attendance', {
+      'eventTitle': eventTitle,
+      'status': status,
+      'note': note,
+      'date': dateKey,
+    });
+    if (res['record'] is Map<String, dynamic>) {
+      final created =
+          AttendanceRecord.fromJson(res['record'] as Map<String, dynamic>);
+      final existingIdx = _attendance.indexWhere((r) => r.id == created.id);
+      if (existingIdx != -1) {
+        _attendance[existingIdx] = created;
+      } else {
+        _attendance.insert(0, created);
+      }
       notifyListeners();
     }
   }

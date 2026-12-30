@@ -3,6 +3,7 @@ const bcrypt = require('bcryptjs');
 const config = require('../config');
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const ROLES = ['user', 'admin'];
 
 const userSchema = new mongoose.Schema(
   {
@@ -29,8 +30,14 @@ const userSchema = new mongoose.Schema(
     },
     role: {
       type: String,
-      enum: ['senior', 'caregiver'],
-      default: 'senior',
+      enum: ROLES,
+      default: 'user',
+      index: true,
+    },
+    active: {
+      type: Boolean,
+      default: true,
+      index: true,
     },
     phone: {
       type: String,
@@ -44,6 +51,28 @@ const userSchema = new mongoose.Schema(
       max: 130,
     },
     bloodType: {
+      type: String,
+      default: '',
+      trim: true,
+    },
+    address: {
+      type: String,
+      default: '',
+      trim: true,
+      maxlength: 250,
+    },
+    bio: {
+      type: String,
+      default: '',
+      trim: true,
+      maxlength: 400,
+    },
+    emergencyContactName: {
+      type: String,
+      default: '',
+      trim: true,
+    },
+    emergencyContactPhone: {
       type: String,
       default: '',
       trim: true,
@@ -83,9 +112,14 @@ userSchema.methods.toSafeObject = function toSafeObject() {
     name: this.name,
     email: this.email,
     role: this.role,
+    active: this.active !== false,
     phone: this.phone || '',
     age: this.age ?? null,
     bloodType: this.bloodType || '',
+    address: this.address || '',
+    bio: this.bio || '',
+    emergencyContactName: this.emergencyContactName || '',
+    emergencyContactPhone: this.emergencyContactPhone || '',
     medicalNotes: this.medicalNotes || '',
     linkedSeniorId: this.linkedSeniorId || null,
     createdAt: this.createdAt ? this.createdAt.toISOString() : null,
@@ -106,4 +140,4 @@ userSchema.set('toJSON', {
 
 const User = mongoose.models.User || mongoose.model('User', userSchema);
 
-module.exports = { User, EMAIL_REGEX };
+module.exports = { User, EMAIL_REGEX, ROLES };

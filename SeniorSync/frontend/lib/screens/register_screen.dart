@@ -20,7 +20,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
   bool _obscurePassword = true;
   bool _obscureConfirm = true;
-  String _role = 'senior';
 
   @override
   void dispose() {
@@ -40,7 +39,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
       name: _nameCtrl.text,
       email: _emailCtrl.text,
       password: _passwordCtrl.text,
-      role: _role,
     );
 
     if (ok && mounted) {
@@ -203,27 +201,30 @@ class _RegisterScreenState extends State<RegisterScreen> {
                                 return null;
                               },
                             ),
-                            const SizedBox(height: 16),
-                            DropdownButtonFormField<String>(
-                              initialValue: _role,
-                              isExpanded: true,
-                              decoration: const InputDecoration(
-                                labelText: 'Account Type',
-                                prefixIcon: Icon(Icons.badge_outlined),
+                            const SizedBox(height: 14),
+                            Container(
+                              padding: const EdgeInsets.all(12),
+                              decoration: BoxDecoration(
+                                color: AppColors.primarySurface,
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(color: AppColors.primaryLight),
                               ),
-                              items: const [
-                                DropdownMenuItem(
-                                  value: 'senior',
-                                  child: Text('Senior / Older Adult'),
-                                ),
-                                DropdownMenuItem(
-                                  value: 'caregiver',
-                                  child: Text('Family / Caregiver'),
-                                ),
-                              ],
-                              onChanged: (v) {
-                                if (v != null) setState(() => _role = v);
-                              },
+                              child: const Row(
+                                children: [
+                                  Icon(Icons.info_outline_rounded,
+                                      color: AppColors.primaryDark, size: 20),
+                                  SizedBox(width: 10),
+                                  Expanded(
+                                    child: Text(
+                                      'New accounts are registered as standard Users. Administrator access is assigned by an existing admin.',
+                                      style: TextStyle(
+                                        fontSize: 13.5,
+                                        color: AppColors.primaryDark,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
                             if (auth.error != null) ...[
                               const SizedBox(height: 16),

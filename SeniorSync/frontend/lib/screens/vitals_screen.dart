@@ -168,6 +168,7 @@ class _VitalsScreenState extends State<VitalsScreen> {
     return Scaffold(
       appBar: AppBar(title: const Text('Health Vitals')),
       floatingActionButton: FloatingActionButton.extended(
+        heroTag: 'fab-log-vital',
         onPressed: () => _showLogVitalSheet(context),
         backgroundColor: AppColors.primary,
         foregroundColor: Colors.white,

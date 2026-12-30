@@ -5,22 +5,26 @@ import '../providers/app_data_provider.dart';
 import '../providers/auth_provider.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common_widgets.dart';
+import '../widgets/event_card.dart';
 import '../widgets/responsive_layout.dart';
 import '../widgets/sos_button.dart';
+import 'attendance_screen.dart';
+import 'profile_view_screen.dart';
 
 class HomeScreen extends StatelessWidget {
   final ValueChanged<int> onNavigateTab;
 
   const HomeScreen({super.key, required this.onNavigateTab});
 
-  String _greeting() {
+  String _greeting(String firstName) {
     final hour = DateTime.now().hour;
-    if (hour < 12) return 'Good morning';
-    if (hour < 17) return 'Good afternoon';
-    return 'Good evening';
+    if (hour < 12) return 'Good morning, $firstName';
+    if (hour < 17) return 'Good afternoon, $firstName';
+    return 'Good evening, $firstName';
   }
 
-  Future<void> _submitMood(BuildContext context, String mood, String label) async {
+  Future<void> _submitMood(
+      BuildContext context, String mood, String label) async {
     final data = context.read<AppDataProvider>();
     await data.submitCheckin(
       mood,
@@ -29,12 +33,129 @@ class HomeScreen extends StatelessWidget {
     if (!context.mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        backgroundColor: mood == 'need_help' ? AppColors.sosDark : AppColors.sage,
+        backgroundColor:
+            mood == 'need_help' ? AppColors.sosDark : AppColors.sage,
         content: Text(
           mood == 'need_help'
               ? 'We notified your family that you need assistance.'
               : 'Daily check-in shared with your family!',
         ),
+      ),
+    );
+  }
+
+  void _openAttendance(BuildContext context) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => const AttendanceScreen()),
+    );
+  }
+
+  void _openProfile(BuildContext context) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => const ProfileViewScreen()),
+    );
+  }
+
+  Future<void> _showNotificationsSheet(BuildContext context) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (ctx) => Consumer<AppDataProvider>(
+        builder: (ctx, data, _) {
+          final items = data.notifications;
+          return SafeArea(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.sizeOf(ctx).height * 0.72,
+              ),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Expanded(
+                          child: Text(
+                            'Reminders & Notifications',
+                            style: Theme.of(ctx).textTheme.titleLarge,
+                          ),
+                        ),
+                        if (data.unreadNotificationsCount > 0)
+                          TextButton(
+                            onPressed: () => data.markAllNotificationsRead(),
+                            child: const Text('Mark all read'),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    if (items.isEmpty)
+                      const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 28),
+                        child: Text(
+                          'You are all caught up!',
+                          textAlign: TextAlign.center,
+                        ),
+                      )
+                    else
+                      Flexible(
+                        child: ListView.separated(
+                          shrinkWrap: true,
+                          itemCount: items.length,
+                          separatorBuilder: (_, _) =>
+                              const SizedBox(height: 10),
+                          itemBuilder: (_, i) {
+                            final n = items[i];
+                            return Card(
+                              color: n.read
+                                  ? AppColors.surface
+                                  : AppColors.primarySurface,
+                              child: ListTile(
+                                leading: Icon(
+                                  n.type == 'event_reminder'
+                                      ? Icons.alarm_rounded
+                                      : Icons.campaign_rounded,
+                                  color: n.read
+                                      ? AppColors.textMuted
+                                      : AppColors.primary,
+                                ),
+                                title: Text(
+                                  n.title,
+                                  style: TextStyle(
+                                    fontWeight: n.read
+                                        ? FontWeight.w600
+                                        : FontWeight.w800,
+                                  ),
+                                ),
+                                subtitle: Text(
+                                  '${n.message}\n${DateFormat('MMM d, h:mm a').format(n.scheduledFor)}',
+                                ),
+                                isThreeLine: true,
+                                trailing: n.read
+                                    ? null
+                                    : IconButton(
+                                        tooltip: 'Mark read',
+                                        icon: const Icon(
+                                          Icons.check_circle_outline_rounded,
+                                          color: AppColors.primaryDark,
+                                        ),
+                                        onPressed: () =>
+                                            data.markNotificationRead(n.id),
+                                      ),
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        },
       ),
     );
   }
@@ -45,10 +166,17 @@ class HomeScreen extends StatelessWidget {
     final data = context.watch<AppDataProvider>();
     final senior = data.seniorProfile ?? auth.user;
     final firstName = senior?.firstName ?? 'Friend';
+    final greetingText = data.serverGreeting ?? _greeting(firstName);
     final todayFormatted = DateFormat('EEEE, MMMM d').format(DateTime.now());
 
     final nextMed = data.nextMedication;
-    final nextAppt = data.nextAppointment;
+    final upcomingEvents = data.appointments
+        .where((a) => !a.completed)
+        .toList()
+      ..sort((a, b) => a.dateTime.compareTo(b.dateTime));
+    final announcements = data.announcements;
+    final reminders = data.eventReminders;
+    final unreadCount = data.unreadNotificationsCount;
     final latestHr = data.latestVital('heart_rate');
     final latestBp = data.latestVital('blood_pressure');
     final latestBg = data.latestVital('blood_glucose');
@@ -58,11 +186,12 @@ class HomeScreen extends StatelessWidget {
 
     return Scaffold(
       appBar: AppBar(
+        toolbarHeight: 78,
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              '${_greeting()}, $firstName',
+              greetingText,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: Theme.of(context).textTheme.headlineMedium,
@@ -75,16 +204,48 @@ class HomeScreen extends StatelessWidget {
             ),
           ],
         ),
-        toolbarHeight: 78,
         actions: [
+          Stack(
+            alignment: Alignment.center,
+            children: [
+              IconButton(
+                tooltip: 'Notifications',
+                onPressed: () => _showNotificationsSheet(context),
+                icon: const Icon(Icons.notifications_outlined, size: 28),
+              ),
+              if (unreadCount > 0)
+                Positioned(
+                  right: 8,
+                  top: 8,
+                  child: Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                    decoration: const BoxDecoration(
+                      color: AppColors.sos,
+                      shape: BoxShape.circle,
+                    ),
+                    constraints: const BoxConstraints(minWidth: 18, minHeight: 18),
+                    child: Center(
+                      child: Text(
+                        unreadCount > 9 ? '9+' : '$unreadCount',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
           if (data.demoMode || data.isOfflineFallback)
             Padding(
-              padding: const EdgeInsets.only(right: 12),
+              padding: const EdgeInsets.only(right: 10),
               child: StatusBadge(
                 label: data.demoMode ? 'Demo' : 'Offline',
                 color: AppColors.amber,
                 backgroundColor: AppColors.amberLight,
-                icon: Icons.cloud_off_rounded,
               ),
             )
           else
@@ -119,33 +280,6 @@ class HomeScreen extends StatelessWidget {
             32,
           ),
           children: [
-            if (auth.user?.role == 'caregiver' && senior != null) ...[
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: AppColors.blueLight,
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                child: Row(
-                  children: [
-                    const Icon(Icons.family_restroom_rounded,
-                        color: AppColors.blue),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Text(
-                        'Caregiver View — Synced with ${senior.name}',
-                        style: const TextStyle(
-                          color: AppColors.blue,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 14),
-            ],
-
             if (data.activeAlerts.isNotEmpty) ...[
               Card(
                 color: AppColors.sosLight,
@@ -187,8 +321,320 @@ class HomeScreen extends StatelessWidget {
               const SizedBox(height: 14),
             ],
 
-            const SosBannerButton(),
+            // Quick Shortcuts: Calendar, Attendance, Profile
+            const SectionHeader(title: 'Quick Shortcuts'),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: _ShortcutCard(
+                    icon: Icons.calendar_month_rounded,
+                    color: AppColors.primary,
+                    bgColor: AppColors.primaryLight,
+                    label: 'Calendar',
+                    subtitle: '${upcomingEvents.length} events',
+                    onTap: () => onNavigateTab(3),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: _ShortcutCard(
+                    icon: Icons.fact_check_rounded,
+                    color: AppColors.sage,
+                    bgColor: AppColors.sageLight,
+                    label: 'Attendance',
+                    subtitle: '${data.attendanceRate}% rate',
+                    onTap: () => _openAttendance(context),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: _ShortcutCard(
+                    icon: Icons.person_rounded,
+                    color: AppColors.blue,
+                    bgColor: AppColors.blueLight,
+                    label: 'Profile',
+                    subtitle: 'View / edit',
+                    onTap: () => _openProfile(context),
+                  ),
+                ),
+              ],
+            ),
             const SizedBox(height: 18),
+
+            const SosBannerButton(),
+            const SizedBox(height: 20),
+
+            // Upcoming Event Reminders & Notifications
+            SectionHeader(
+              title: 'Event Reminders',
+              actionLabel: unreadCount > 0 ? '$unreadCount new' : 'View all',
+              onAction: () => _showNotificationsSheet(context),
+            ),
+            const SizedBox(height: 8),
+            if (reminders.isEmpty)
+              const Card(
+                child: Padding(
+                  padding: EdgeInsets.all(16),
+                  child: Text('No upcoming event reminders right now.'),
+                ),
+              )
+            else
+              ...reminders.take(2).map(
+                    (rem) => Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: Card(
+                        color: rem.read
+                            ? AppColors.surface
+                            : AppColors.primarySurface,
+                        child: ListTile(
+                          contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 16, vertical: 6),
+                          leading: Container(
+                            padding: const EdgeInsets.all(10),
+                            decoration: BoxDecoration(
+                              color: rem.read
+                                  ? AppColors.background
+                                  : AppColors.primaryLight,
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Icon(
+                              Icons.alarm_rounded,
+                              color: rem.read
+                                  ? AppColors.textMuted
+                                  : AppColors.primaryDark,
+                            ),
+                          ),
+                          title: Text(
+                            rem.title,
+                            style: TextStyle(
+                              fontWeight: rem.read
+                                  ? FontWeight.w600
+                                  : FontWeight.w800,
+                              fontSize: 16,
+                            ),
+                          ),
+                          subtitle: Text(
+                            '${rem.message}\n${DateFormat('EEE, MMM d • h:mm a').format(rem.scheduledFor)}',
+                          ),
+                          isThreeLine: true,
+                          trailing: rem.read
+                              ? null
+                              : IconButton(
+                                  tooltip: 'Mark read',
+                                  icon: const Icon(
+                                    Icons.check_circle_outline_rounded,
+                                    color: AppColors.primaryDark,
+                                  ),
+                                  onPressed: () =>
+                                      data.markNotificationRead(rem.id),
+                                ),
+                        ),
+                      ),
+                    ),
+                  ),
+            const SizedBox(height: 16),
+
+            // Important Announcements
+            SectionHeader(title: 'Important Announcements'),
+            const SizedBox(height: 8),
+            if (announcements.isEmpty)
+              const Card(
+                child: Padding(
+                  padding: EdgeInsets.all(16),
+                  child: Text('No announcements posted yet.'),
+                ),
+              )
+            else
+              ...announcements.take(2).map(
+                    (ann) => Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: Card(
+                        child: Padding(
+                          padding: const EdgeInsets.all(16),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Icon(
+                                    ann.pinned
+                                        ? Icons.push_pin_rounded
+                                        : Icons.campaign_rounded,
+                                    color: ann.priority == 'important'
+                                        ? AppColors.amber
+                                        : AppColors.primary,
+                                    size: 22,
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      ann.title,
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .titleMedium,
+                                    ),
+                                  ),
+                                  StatusBadge(
+                                    label: ann.category,
+                                    color: ann.priority == 'important'
+                                        ? AppColors.amber
+                                        : AppColors.primaryDark,
+                                    backgroundColor: ann.priority == 'important'
+                                        ? AppColors.amberLight
+                                        : AppColors.primaryLight,
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 8),
+                              Text(
+                                ann.message,
+                                style: Theme.of(context).textTheme.bodyLarge,
+                              ),
+                              const SizedBox(height: 6),
+                              Text(
+                                '${ann.author} • ${DateFormat('MMM d').format(ann.createdAt)}',
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  color: AppColors.textMuted,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+            const SizedBox(height: 16),
+
+            // Published Community Events (managed by Admins)
+            SectionHeader(
+              title: 'Community Events',
+              actionLabel: 'See all',
+              onAction: () => onNavigateTab(3),
+            ),
+            const SizedBox(height: 8),
+            if (data.publishedEvents.isEmpty)
+              const Card(
+                child: Padding(
+                  padding: EdgeInsets.all(16),
+                  child: Text('No published community events right now.'),
+                ),
+              )
+            else
+              ...data.publishedEvents.take(2).map(
+                    (ev) => Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: CommunityEventCard(
+                        event: ev,
+                        onTap: () => onNavigateTab(3),
+                      ),
+                    ),
+                  ),
+            const SizedBox(height: 16),
+
+            // Upcoming Events (personal schedule)
+            SectionHeader(
+              title: 'Upcoming Events',
+              actionLabel: 'Calendar',
+              onAction: () => onNavigateTab(3),
+            ),
+            const SizedBox(height: 8),
+            if (upcomingEvents.isEmpty)
+              EmptyStateCard(
+                icon: Icons.event_available_rounded,
+                title: 'No upcoming events',
+                subtitle: 'Tap Calendar to add a visit or community activity.',
+                actionLabel: 'Open Calendar',
+                onAction: () => onNavigateTab(3),
+              )
+            else
+              ...upcomingEvents.take(3).map(
+                    (ev) => Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: Card(
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(20),
+                          onTap: () => onNavigateTab(3),
+                          child: Padding(
+                            padding: const EdgeInsets.all(16),
+                            child: Row(
+                              children: [
+                                Container(
+                                  width: 56,
+                                  padding:
+                                      const EdgeInsets.symmetric(vertical: 8),
+                                  decoration: BoxDecoration(
+                                    color: AppColors.primarySurface,
+                                    borderRadius: BorderRadius.circular(14),
+                                    border: Border.all(
+                                        color: AppColors.primaryLight),
+                                  ),
+                                  child: Column(
+                                    children: [
+                                      Text(
+                                        DateFormat('MMM')
+                                            .format(ev.dateTime)
+                                            .toUpperCase(),
+                                        style: const TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w800,
+                                          color: AppColors.primaryDark,
+                                        ),
+                                      ),
+                                      Text(
+                                        DateFormat('d').format(ev.dateTime),
+                                        style: const TextStyle(
+                                          fontSize: 22,
+                                          fontWeight: FontWeight.w800,
+                                          color: AppColors.primaryDark,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                const SizedBox(width: 14),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        ev.title,
+                                        style: Theme.of(context)
+                                            .textTheme
+                                            .titleMedium,
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        '${ev.provider} • ${DateFormat('h:mm a').format(ev.dateTime)}',
+                                        style: Theme.of(context)
+                                            .textTheme
+                                            .bodyMedium,
+                                      ),
+                                      if (ev.location.isNotEmpty)
+                                        Text(
+                                          ev.location,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            fontSize: 13.5,
+                                            color: AppColors.textMuted,
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                                const Icon(Icons.chevron_right_rounded,
+                                    color: AppColors.textMuted),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+            const SizedBox(height: 16),
 
             // Daily Wellness Check-in Card
             Card(
@@ -268,7 +714,7 @@ class HomeScreen extends StatelessWidget {
             ),
             const SizedBox(height: 20),
 
-            // Medication Progress & Next Reminder
+            // Today's Medication
             SectionHeader(
               title: 'Today’s Medication',
               actionLabel: 'See all',
@@ -288,7 +734,7 @@ class HomeScreen extends StatelessWidget {
                           child: Text(
                             '$takenMeds of $totalMeds taken',
                             style: const TextStyle(
-                              fontSize: 16,
+                              fontSize: 16.5,
                               fontWeight: FontWeight.w700,
                               color: AppColors.primaryDark,
                             ),
@@ -319,62 +765,64 @@ class HomeScreen extends StatelessWidget {
                     ),
                     if (nextMed != null) ...[
                       const Divider(height: 26),
-                    Row(
-                      children: [
-                        Container(
-                          width: 48,
-                          height: 48,
-                          decoration: BoxDecoration(
-                            color: parseHexColor(nextMed.colorHex)
-                                .withValues(alpha: 0.14),
-                            borderRadius: BorderRadius.circular(14),
+                      Row(
+                        children: [
+                          Container(
+                            width: 48,
+                            height: 48,
+                            decoration: BoxDecoration(
+                              color: parseHexColor(nextMed.colorHex)
+                                  .withValues(alpha: 0.14),
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                            child: Icon(
+                              Icons.medication_rounded,
+                              color: parseHexColor(nextMed.colorHex),
+                              size: 26,
+                            ),
                           ),
-                          child: Icon(
-                            Icons.medication_rounded,
-                            color: parseHexColor(nextMed.colorHex),
-                            size: 26,
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  nextMed.name,
+                                  style: Theme.of(context).textTheme.titleMedium,
+                                ),
+                                Text(
+                                  '${nextMed.dosage} • ${nextMed.timeOfDay} (${nextMed.scheduledTime})',
+                                  style: Theme.of(context).textTheme.bodyMedium,
+                                ),
+                              ],
+                            ),
                           ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                nextMed.name,
-                                style: Theme.of(context).textTheme.titleMedium,
-                              ),
-                              Text(
-                                '${nextMed.dosage} • ${nextMed.timeOfDay} (${nextMed.scheduledTime})',
-                                style: Theme.of(context).textTheme.bodyMedium,
-                              ),
-                            ],
+                        ],
+                      ),
+                      const SizedBox(height: 14),
+                      SizedBox(
+                        width: double.infinity,
+                        child: ElevatedButton.icon(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: nextMed.takenToday
+                                ? AppColors.sage
+                                : AppColors.primary,
+                            minimumSize: const Size(0, 52),
                           ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 14),
-                    SizedBox(
-                      width: double.infinity,
-                      child: ElevatedButton.icon(
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: nextMed.takenToday
-                              ? AppColors.sage
-                              : AppColors.primary,
-                          minimumSize: const Size(0, 52),
-                        ),
-                        onPressed: () => data.toggleMedication(nextMed.id),
-                        icon: Icon(
-                          nextMed.takenToday
-                              ? Icons.check_circle_rounded
-                              : Icons.check_rounded,
-                          size: 22,
-                        ),
-                        label: Text(
-                          nextMed.takenToday ? 'Marked Taken' : 'Mark as Taken',
+                          onPressed: () => data.toggleMedication(nextMed.id),
+                          icon: Icon(
+                            nextMed.takenToday
+                                ? Icons.check_circle_rounded
+                                : Icons.check_rounded,
+                            size: 22,
+                          ),
+                          label: Text(
+                            nextMed.takenToday
+                                ? 'Marked Taken'
+                                : 'Mark as Taken',
+                          ),
                         ),
                       ),
-                    ),
                     ],
                   ],
                 ),
@@ -382,7 +830,7 @@ class HomeScreen extends StatelessWidget {
             ),
             const SizedBox(height: 20),
 
-            // Quick Vitals Snapshot (responsive: 2 cols on compact phones, 3 cols on standard+)
+            // Quick Vitals Snapshot
             SectionHeader(
               title: 'Health Snapshot',
               actionLabel: 'Details',
@@ -444,98 +892,72 @@ class HomeScreen extends StatelessWidget {
                 );
               },
             ),
-            const SizedBox(height: 20),
+          ],
+        ),
+      ),
+    );
+  }
+}
 
-            // Next Appointment Preview
-            SectionHeader(
-              title: 'Coming Up',
-              actionLabel: 'Schedule',
-              onAction: () => onNavigateTab(3),
-            ),
-            const SizedBox(height: 8),
-            if (nextAppt != null)
-              Card(
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(18),
-                  onTap: () => onNavigateTab(3),
-                  child: Padding(
-                    padding: const EdgeInsets.all(18),
-                    child: Row(
-                      children: [
-                        Container(
-                          width: 58,
-                          padding: const EdgeInsets.symmetric(vertical: 10),
-                          decoration: BoxDecoration(
-                            color: AppColors.primarySurface,
-                            borderRadius: BorderRadius.circular(14),
-                            border: Border.all(color: AppColors.primaryLight),
-                          ),
-                          child: Column(
-                            children: [
-                              Text(
-                                DateFormat('MMM').format(nextAppt.dateTime).toUpperCase(),
-                                style: const TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w800,
-                                  color: AppColors.primaryDark,
-                                ),
-                              ),
-                              Text(
-                                DateFormat('d').format(nextAppt.dateTime),
-                                style: const TextStyle(
-                                  fontSize: 22,
-                                  fontWeight: FontWeight.w800,
-                                  color: AppColors.primaryDark,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(width: 14),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                nextAppt.title,
-                                style: Theme.of(context).textTheme.titleMedium,
-                              ),
-                              const SizedBox(height: 3),
-                              Text(
-                                '${nextAppt.provider} • ${DateFormat('h:mm a').format(nextAppt.dateTime)}',
-                                style: Theme.of(context).textTheme.bodyMedium,
-                              ),
-                              if (nextAppt.location.isNotEmpty) ...[
-                                const SizedBox(height: 2),
-                                Text(
-                                  nextAppt.location,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    fontSize: 13,
-                                    color: AppColors.textMuted,
-                                  ),
-                                ),
-                              ],
-                            ],
-                          ),
-                        ),
-                        const Icon(Icons.chevron_right_rounded,
-                            color: AppColors.textMuted),
-                      ],
-                    ),
+class _ShortcutCard extends StatelessWidget {
+  final IconData icon;
+  final Color color;
+  final Color bgColor;
+  final String label;
+  final String subtitle;
+  final VoidCallback onTap;
+
+  const _ShortcutCard({
+    required this.icon,
+    required this.color,
+    required this.bgColor,
+    required this.label,
+    required this.subtitle,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      child: InkWell(
+        borderRadius: BorderRadius.circular(20),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 14),
+          child: Column(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: bgColor,
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Icon(icon, color: color, size: 26),
+              ),
+              const SizedBox(height: 8),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  label,
+                  style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.textPrimary,
                   ),
                 ),
-              )
-            else
-              EmptyStateCard(
-                icon: Icons.event_available_rounded,
-                title: 'No upcoming appointments',
-                subtitle: 'Tap Schedule to add a doctor visit or family plan.',
-                actionLabel: 'Open Schedule',
-                onAction: () => onNavigateTab(3),
               ),
-          ],
+              const SizedBox(height: 2),
+              Text(
+                subtitle,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 12.5,
+                  color: AppColors.textMuted,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -620,7 +1042,7 @@ class _VitalMiniCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return Card(
       child: InkWell(
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(20),
         onTap: onTap,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 14),
@@ -641,7 +1063,7 @@ class _VitalMiniCard extends StatelessWidget {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(
-                  fontSize: 12,
+                  fontSize: 12.5,
                   color: AppColors.textSecondary,
                   fontWeight: FontWeight.w600,
                 ),
@@ -653,7 +1075,7 @@ class _VitalMiniCard extends StatelessWidget {
                 child: Text(
                   value,
                   style: const TextStyle(
-                    fontSize: 20,
+                    fontSize: 21,
                     fontWeight: FontWeight.w800,
                     color: AppColors.textPrimary,
                   ),
@@ -662,7 +1084,7 @@ class _VitalMiniCard extends StatelessWidget {
               Text(
                 unit,
                 style: const TextStyle(
-                  fontSize: 11.5,
+                  fontSize: 12,
                   color: AppColors.textMuted,
                 ),
               ),

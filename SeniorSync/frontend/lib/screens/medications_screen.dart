@@ -193,6 +193,7 @@ class MedicationsScreen extends StatelessWidget {
         title: const Text('Medications'),
       ),
       floatingActionButton: FloatingActionButton.extended(
+        heroTag: 'fab-add-med',
         onPressed: () => _showAddMedicationSheet(context),
         backgroundColor: AppColors.primary,
         foregroundColor: Colors.white,

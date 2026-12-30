@@ -1,8 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
+import 'providers/admin_data_provider.dart';
 import 'providers/app_data_provider.dart';
 import 'providers/auth_provider.dart';
 import 'providers/settings_provider.dart';
+import 'screens/admin/admin_shell.dart';
 import 'screens/login_screen.dart';
 import 'screens/main_shell.dart';
 import 'services/api_client.dart';
@@ -43,9 +45,22 @@ class SeniorSyncApp extends StatelessWidget {
         ChangeNotifierProvider(
           create: (_) => AppDataProvider(apiClient: apiClient),
         ),
+        ChangeNotifierProvider(
+          create: (_) => AdminDataProvider(apiClient: apiClient),
+        ),
       ],
       child: Consumer2<SettingsProvider, AuthProvider>(
         builder: (context, settings, auth, _) {
+          // Role-based redirect after login/registration or session restore.
+          final Widget homeScreen;
+          if (!auth.isAuthenticated) {
+            homeScreen = const LoginScreen();
+          } else if (auth.isAdmin) {
+            homeScreen = const AdminShell();
+          } else {
+            homeScreen = const MainShell();
+          }
+
           return MaterialApp(
             title: 'SeniorSync',
             debugShowCheckedModeBanner: false,
@@ -58,9 +73,7 @@ class SeniorSyncApp extends StatelessWidget {
                 child: child ?? const SizedBox.shrink(),
               );
             },
-            home: auth.isAuthenticated
-                ? const MainShell()
-                : const LoginScreen(),
+            home: homeScreen,
           );
         },
       ),

@@ -2,11 +2,16 @@ class UserProfile {
   final String id;
   final String name;
   final String email;
-  final String role; // 'senior' or 'caregiver'
+  final String role; // 'user' or 'admin'
   final int? age;
   final String phone;
   final String bloodType;
+  final String address;
+  final String bio;
+  final String emergencyContactName;
+  final String emergencyContactPhone;
   final String medicalNotes;
+  final DateTime? createdAt;
 
   const UserProfile({
     required this.id,
@@ -16,19 +21,33 @@ class UserProfile {
     this.age,
     this.phone = '',
     this.bloodType = '',
+    this.address = '',
+    this.bio = '',
+    this.emergencyContactName = '',
+    this.emergencyContactPhone = '',
     this.medicalNotes = '',
+    this.createdAt,
   });
+
+  bool get isAdmin => role == 'admin';
 
   factory UserProfile.fromJson(Map<String, dynamic> json) {
     return UserProfile(
       id: json['id']?.toString() ?? '',
       name: json['name']?.toString() ?? 'Senior User',
       email: json['email']?.toString() ?? '',
-      role: json['role']?.toString() ?? 'senior',
+      role: json['role']?.toString() ?? 'user',
       age: json['age'] is num ? (json['age'] as num).toInt() : null,
       phone: json['phone']?.toString() ?? '',
       bloodType: json['bloodType']?.toString() ?? '',
+      address: json['address']?.toString() ?? '',
+      bio: json['bio']?.toString() ?? '',
+      emergencyContactName: json['emergencyContactName']?.toString() ?? '',
+      emergencyContactPhone: json['emergencyContactPhone']?.toString() ?? '',
       medicalNotes: json['medicalNotes']?.toString() ?? '',
+      createdAt: json['createdAt'] != null
+          ? DateTime.tryParse(json['createdAt'].toString())
+          : null,
     );
   }
 
@@ -40,12 +59,217 @@ class UserProfile {
         'age': age,
         'phone': phone,
         'bloodType': bloodType,
+        'address': address,
+        'bio': bio,
+        'emergencyContactName': emergencyContactName,
+        'emergencyContactPhone': emergencyContactPhone,
         'medicalNotes': medicalNotes,
+        if (createdAt != null) 'createdAt': createdAt!.toIso8601String(),
       };
+
+  UserProfile copyWith({
+    String? name,
+    String? email,
+    String? role,
+    int? age,
+    String? phone,
+    String? bloodType,
+    String? address,
+    String? bio,
+    String? emergencyContactName,
+    String? emergencyContactPhone,
+    String? medicalNotes,
+  }) {
+    return UserProfile(
+      id: id,
+      name: name ?? this.name,
+      email: email ?? this.email,
+      role: role ?? this.role,
+      age: age ?? this.age,
+      phone: phone ?? this.phone,
+      bloodType: bloodType ?? this.bloodType,
+      address: address ?? this.address,
+      bio: bio ?? this.bio,
+      emergencyContactName: emergencyContactName ?? this.emergencyContactName,
+      emergencyContactPhone:
+          emergencyContactPhone ?? this.emergencyContactPhone,
+      medicalNotes: medicalNotes ?? this.medicalNotes,
+      createdAt: createdAt,
+    );
+  }
 
   String get firstName {
     final parts = name.trim().split(RegExp(r'\s+'));
     return parts.isNotEmpty ? parts.first : name;
+  }
+}
+
+class AdminOverviewStats {
+  final int totalMembers;
+  final int totalUsers;
+  final int standardUsers;
+  final int adminUsers;
+  final int totalEvents;
+  final int upcomingEventsCount;
+  final int attendanceTotal;
+  final int attendancePresent;
+  final int attendanceRate;
+  final int activeAlerts;
+  final int resolvedAlerts;
+  final int totalMedications;
+  final int totalVitals;
+  final String databaseStatus;
+
+  const AdminOverviewStats({
+    this.totalMembers = 0,
+    this.totalUsers = 0,
+    this.standardUsers = 0,
+    this.adminUsers = 0,
+    this.totalEvents = 0,
+    this.upcomingEventsCount = 0,
+    this.attendanceTotal = 0,
+    this.attendancePresent = 0,
+    this.attendanceRate = 0,
+    this.activeAlerts = 0,
+    this.resolvedAlerts = 0,
+    this.totalMedications = 0,
+    this.totalVitals = 0,
+    this.databaseStatus = 'disconnected',
+  });
+
+  factory AdminOverviewStats.fromJson(Map<String, dynamic> json) {
+    final stats = (json['stats'] as Map<String, dynamic>?) ?? json;
+    final totalUsers = (stats['totalUsers'] as num?)?.toInt() ?? 0;
+    return AdminOverviewStats(
+      totalMembers: (stats['totalMembers'] as num?)?.toInt() ?? totalUsers,
+      totalUsers: totalUsers,
+      standardUsers: (stats['standardUsers'] as num?)?.toInt() ?? 0,
+      adminUsers: (stats['adminUsers'] as num?)?.toInt() ?? 0,
+      totalEvents: (stats['totalEvents'] as num?)?.toInt() ?? 0,
+      upcomingEventsCount:
+          (stats['upcomingEventsCount'] as num?)?.toInt() ?? 0,
+      attendanceTotal: (stats['attendanceTotal'] as num?)?.toInt() ?? 0,
+      attendancePresent: (stats['attendancePresent'] as num?)?.toInt() ?? 0,
+      attendanceRate: (stats['attendanceRate'] as num?)?.toInt() ?? 0,
+      activeAlerts: (stats['activeAlerts'] as num?)?.toInt() ?? 0,
+      resolvedAlerts: (stats['resolvedAlerts'] as num?)?.toInt() ?? 0,
+      totalMedications: (stats['totalMedications'] as num?)?.toInt() ?? 0,
+      totalVitals: (stats['totalVitals'] as num?)?.toInt() ?? 0,
+      databaseStatus: json['database']?.toString() ?? 'connected',
+    );
+  }
+}
+
+class AnnouncementItem {
+  final String id;
+  final String title;
+  final String message;
+  final String category;
+  final String priority; // 'important' | 'info'
+  final bool pinned;
+  final String author;
+  final DateTime createdAt;
+
+  const AnnouncementItem({
+    required this.id,
+    required this.title,
+    required this.message,
+    this.category = 'General',
+    this.priority = 'info',
+    this.pinned = false,
+    this.author = 'SeniorSync Team',
+    required this.createdAt,
+  });
+
+  factory AnnouncementItem.fromJson(Map<String, dynamic> json) {
+    return AnnouncementItem(
+      id: json['id']?.toString() ?? '',
+      title: json['title']?.toString() ?? '',
+      message: json['message']?.toString() ?? '',
+      category: json['category']?.toString() ?? 'General',
+      priority: json['priority']?.toString() ?? 'info',
+      pinned: json['pinned'] == true,
+      author: json['author']?.toString() ?? 'SeniorSync Team',
+      createdAt: DateTime.tryParse(json['createdAt']?.toString() ?? '') ??
+          DateTime.now(),
+    );
+  }
+}
+
+class DashboardNotification {
+  final String id;
+  final String type; // 'event_reminder' | 'announcement' | 'medication'
+  final String title;
+  final String message;
+  final DateTime scheduledFor;
+  final bool read;
+  final DateTime createdAt;
+
+  const DashboardNotification({
+    required this.id,
+    required this.type,
+    required this.title,
+    required this.message,
+    required this.scheduledFor,
+    this.read = false,
+    required this.createdAt,
+  });
+
+  factory DashboardNotification.fromJson(Map<String, dynamic> json) {
+    final created = DateTime.tryParse(json['createdAt']?.toString() ?? '') ??
+        DateTime.now();
+    return DashboardNotification(
+      id: json['id']?.toString() ?? '',
+      type: json['type']?.toString() ?? 'event_reminder',
+      title: json['title']?.toString() ?? '',
+      message: json['message']?.toString() ?? '',
+      scheduledFor:
+          DateTime.tryParse(json['scheduledFor']?.toString() ?? '') ?? created,
+      read: json['read'] == true,
+      createdAt: created,
+    );
+  }
+
+  DashboardNotification copyWith({bool? read}) {
+    return DashboardNotification(
+      id: id,
+      type: type,
+      title: title,
+      message: message,
+      scheduledFor: scheduledFor,
+      read: read ?? this.read,
+      createdAt: createdAt,
+    );
+  }
+}
+
+class AttendanceRecord {
+  final String id;
+  final String eventTitle;
+  final String date; // YYYY-MM-DD
+  final String status; // 'present' | 'absent' | 'excused'
+  final String note;
+  final DateTime recordedAt;
+
+  const AttendanceRecord({
+    required this.id,
+    required this.eventTitle,
+    required this.date,
+    required this.status,
+    this.note = '',
+    required this.recordedAt,
+  });
+
+  factory AttendanceRecord.fromJson(Map<String, dynamic> json) {
+    return AttendanceRecord(
+      id: json['id']?.toString() ?? '',
+      eventTitle: json['eventTitle']?.toString() ?? 'Daily Wellness Check-In',
+      date: json['date']?.toString() ?? '',
+      status: json['status']?.toString() ?? 'present',
+      note: json['note']?.toString() ?? '',
+      recordedAt: DateTime.tryParse(json['recordedAt']?.toString() ?? '') ??
+          DateTime.now(),
+    );
   }
 }
 
@@ -258,6 +482,93 @@ class AppointmentItem {
       location: location,
       dateTime: dateTime,
       notes: notes,
+      completed: completed ?? this.completed,
+    );
+  }
+}
+
+class CommunityEvent {
+  final String id;
+  final String title;
+  final String description;
+  final String provider;
+  final String specialty;
+  final String venue;
+  final int capacity;
+  final String imageUrl;
+  final bool published;
+  final DateTime dateTime;
+  final bool completed;
+
+  const CommunityEvent({
+    required this.id,
+    required this.title,
+    this.description = '',
+    this.provider = 'SeniorSync Center',
+    this.specialty = 'Community Event',
+    this.venue = '',
+    this.capacity = 50,
+    this.imageUrl = '',
+    this.published = true,
+    required this.dateTime,
+    this.completed = false,
+  });
+
+  factory CommunityEvent.fromJson(Map<String, dynamic> json) {
+    return CommunityEvent(
+      id: json['id']?.toString() ?? '',
+      title: json['title']?.toString() ?? '',
+      description:
+          json['description']?.toString() ?? json['notes']?.toString() ?? '',
+      provider: json['provider']?.toString() ?? 'SeniorSync Center',
+      specialty: json['specialty']?.toString() ?? 'Community Event',
+      venue: json['venue']?.toString() ?? json['location']?.toString() ?? '',
+      capacity: (json['capacity'] as num?)?.toInt() ?? 50,
+      imageUrl: json['imageUrl']?.toString() ?? '',
+      published: json['published'] != false,
+      dateTime: DateTime.tryParse(json['dateTime']?.toString() ?? '') ??
+          DateTime.now(),
+      completed: json['completed'] == true,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'title': title,
+        'description': description,
+        'provider': provider,
+        'specialty': specialty,
+        'venue': venue,
+        'capacity': capacity,
+        'imageUrl': imageUrl,
+        'published': published,
+        'dateTime': dateTime.toIso8601String(),
+        'completed': completed,
+      };
+
+  CommunityEvent copyWith({
+    String? title,
+    String? description,
+    String? provider,
+    String? specialty,
+    String? venue,
+    int? capacity,
+    String? imageUrl,
+    bool? published,
+    DateTime? dateTime,
+    bool? completed,
+  }) {
+    return CommunityEvent(
+      id: id,
+      title: title ?? this.title,
+      description: description ?? this.description,
+      provider: provider ?? this.provider,
+      specialty: specialty ?? this.specialty,
+      venue: venue ?? this.venue,
+      capacity: capacity ?? this.capacity,
+      imageUrl: imageUrl ?? this.imageUrl,
+      published: published ?? this.published,
+      dateTime: dateTime ?? this.dateTime,
       completed: completed ?? this.completed,
     );
   }

@@ -290,16 +290,36 @@ class _LoginScreenState extends State<LoginScreen> {
                     ),
                   ),
                   const SizedBox(height: 16),
-                  OutlinedButton.icon(
-                    onPressed: auth.isLoading
-                        ? null
-                        : () => context.read<AuthProvider>().enterDemoMode(),
-                    icon: const Icon(Icons.offline_bolt_outlined),
-                    label: const Text('Try Offline Demo Mode'),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: auth.isLoading
+                              ? null
+                              : () => context
+                                  .read<AuthProvider>()
+                                  .enterDemoMode(asAdmin: false),
+                          icon: const Icon(Icons.person_outline_rounded),
+                          label: const Text('Demo User'),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: auth.isLoading
+                              ? null
+                              : () => context
+                                  .read<AuthProvider>()
+                                  .enterDemoMode(asAdmin: true),
+                          icon: const Icon(Icons.admin_panel_settings_outlined),
+                          label: const Text('Demo Admin'),
+                        ),
+                      ),
+                    ],
                   ),
                   const SizedBox(height: 12),
                   const Text(
-                    'Protected with bcrypt password hashing & JWT sessions',
+                    'Role-based access • bcrypt hashing • JWT sessions',
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       fontSize: 13.5,

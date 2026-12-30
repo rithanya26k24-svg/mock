@@ -5,6 +5,7 @@ import '../models/models.dart';
 import '../providers/app_data_provider.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common_widgets.dart';
+import '../widgets/event_card.dart';
 import '../widgets/responsive_layout.dart';
 
 class AppointmentsScreen extends StatelessWidget {
@@ -172,6 +173,7 @@ class AppointmentsScreen extends StatelessWidget {
     return Scaffold(
       appBar: AppBar(title: const Text('Schedule')),
       floatingActionButton: FloatingActionButton.extended(
+        heroTag: 'fab-add-visit',
         onPressed: () => _showAddAppointmentSheet(context),
         backgroundColor: AppColors.primary,
         foregroundColor: Colors.white,
@@ -186,6 +188,18 @@ class AppointmentsScreen extends StatelessWidget {
           96,
         ),
         children: [
+          if (data.publishedEvents.isNotEmpty) ...[
+            Text('Published Community Events',
+                style: Theme.of(context).textTheme.titleLarge),
+            const SizedBox(height: 10),
+            ...data.publishedEvents.map(
+              (ev) => Padding(
+                padding: const EdgeInsets.only(bottom: 14),
+                child: CommunityEventCard(event: ev),
+              ),
+            ),
+            const SizedBox(height: 12),
+          ],
           if (upcoming.isEmpty && completed.isEmpty)
             EmptyStateCard(
               icon: Icons.calendar_month_outlined,
