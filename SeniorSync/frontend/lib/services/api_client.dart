@@ -1,21 +1,47 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'package:http/http.dart' as http;
+import '../config/api_config.dart';
+
+enum ApiErrorType {
+  connectionTimeout,
+  sendTimeout,
+  receiveTimeout,
+  serverUnavailable,
+  unauthorized,
+  forbidden,
+  databaseUnavailable,
+  validation,
+  serverError,
+}
 
 class ApiException implements Exception {
   final String message;
   final int? statusCode;
   final bool isNetworkError;
+  final ApiErrorType type;
 
   ApiException(
     this.message, {
     this.statusCode,
     this.isNetworkError = false,
+    this.type = ApiErrorType.serverError,
   });
 
   @override
   String toString() => message;
+}
+
+class HealthCheckResult {
+  final bool reachable;
+  final bool databaseConnected;
+  final String message;
+
+  const HealthCheckResult({
+    required this.reachable,
+    required this.databaseConnected,
+    required this.message,
+  });
 }
 
 class ApiClient {
@@ -31,7 +57,7 @@ class ApiClient {
   /// - Appends `/api` if missing
   static String normalizeBaseUrl(String raw) {
     var cleaned = raw.trim();
-    if (cleaned.isEmpty) return 'http://10.0.2.2:3000/api';
+    if (cleaned.isEmpty) return ApiConfig.defaultBaseUrl;
     if (!cleaned.startsWith('http://') && !cleaned.startsWith('https://')) {
       cleaned = 'http://$cleaned';
     }
@@ -44,157 +70,261 @@ class ApiClient {
     return cleaned;
   }
 
-  Map<String, String> _headers() => {
-        'Content-Type': 'application/json',
-        if (token != null && token!.isNotEmpty) 'Authorization': 'Bearer $token',
-      };
-
   Uri _uri(String path, [Map<String, String>? query]) {
     final cleanedBase = normalizeBaseUrl(baseUrl);
     final cleanedPath = path.startsWith('/') ? path : '/$path';
     return Uri.parse('$cleanedBase$cleanedPath').replace(queryParameters: query);
   }
 
-  Future<Map<String, dynamic>> _handleResponse(http.Response res) async {
-    Map<String, dynamic> data = {};
-    if (res.body.isNotEmpty) {
-      final decoded = jsonDecode(res.body);
-      if (decoded is Map<String, dynamic>) {
-        data = decoded;
+  Future<Map<String, dynamic>> _execute({
+    required String method,
+    required String path,
+    Map<String, String>? query,
+    Map<String, dynamic>? body,
+    Duration? connectTimeout,
+    Duration? sendTimeout,
+    Duration? receiveTimeout,
+  }) async {
+    final uri = _uri(path, query);
+    final cTimeout = connectTimeout ?? ApiConfig.connectTimeout;
+    final sTimeout = sendTimeout ?? ApiConfig.sendTimeout;
+    final rTimeout = receiveTimeout ?? ApiConfig.receiveTimeout;
+
+    final client = HttpClient()..connectionTimeout = cTimeout;
+    try {
+      // 1. Open TCP connection (respects connectionTimeout).
+      final request = await client.openUrl(method, uri).timeout(
+            cTimeout,
+            onTimeout: () => throw _buildConnectionTimeout(uri),
+          );
+
+      request.headers.set(HttpHeaders.acceptHeader, 'application/json');
+      request.headers.set(
+        HttpHeaders.contentTypeHeader,
+        'application/json; charset=utf-8',
+      );
+      if (token != null && token!.isNotEmpty) {
+        request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
       }
+
+      // 2. Send request body (respects sendTimeout).
+      if (body != null) {
+        final encoded = utf8.encode(jsonEncode(body));
+        request.contentLength = encoded.length;
+        request.add(encoded);
+      }
+
+      final response = await request.close().timeout(
+            sTimeout,
+            onTimeout: () => throw ApiException(
+              'Timed out sending request to ${uri.host}:${uri.port}. Check your Wi-Fi connection and try again.',
+              isNetworkError: true,
+              type: ApiErrorType.sendTimeout,
+            ),
+          );
+
+      // 3. Receive & decode response body (respects receiveTimeout).
+      final responseBody = await utf8.decoder
+          .bind(response)
+          .join()
+          .timeout(
+            rTimeout,
+            onTimeout: () => throw ApiException(
+              'Server at ${uri.host}:${uri.port} took too long to respond. Please check MongoDB connectivity and try again.',
+              isNetworkError: true,
+              type: ApiErrorType.receiveTimeout,
+            ),
+          );
+
+      return _parseResponse(response.statusCode, responseBody);
+    } on ApiException {
+      rethrow;
+    } on SocketException catch (e) {
+      throw _buildSocketError(uri, e);
+    } on TimeoutException {
+      throw _buildConnectionTimeout(uri);
+    } on HttpException catch (e) {
+      throw ApiException(
+        'HTTP connection error with ${uri.host}:${uri.port}: ${e.message}',
+        isNetworkError: true,
+        type: ApiErrorType.serverUnavailable,
+      );
+    } catch (_) {
+      throw ApiException(
+        'Server unavailable at ${uri.host}:${uri.port}. Check your Wi-Fi and Server URL.',
+        isNetworkError: true,
+        type: ApiErrorType.serverUnavailable,
+      );
+    } finally {
+      client.close(force: true);
     }
-    if (res.statusCode >= 200 && res.statusCode < 300) {
-      return data;
-    }
-    throw ApiException(
-      data['error']?.toString() ?? 'Request failed (${res.statusCode})',
-      statusCode: res.statusCode,
+  }
+
+  ApiException _buildConnectionTimeout(Uri uri) {
+    return ApiException(
+      'Connection timed out reaching ${uri.host}:${uri.port}. Ensure the Node.js backend is running on port 3000 and your device uses the laptop LAN IP (or 10.0.2.2 on Emulator).',
+      isNetworkError: true,
+      type: ApiErrorType.connectionTimeout,
     );
   }
 
-  ApiException _mapNetworkError(Object e) {
-    if (e is TimeoutException) {
+  ApiException _buildSocketError(Uri uri, SocketException e) {
+    final lower = e.message.toLowerCase();
+    if (lower.contains('refused')) {
       return ApiException(
-        'Could not connect to the SeniorSync server (timed out). Make sure the backend is running and Server URL is set to your PC IP (not 10.0.2.2 on a real phone).',
+        'Connection refused by ${uri.host}:${uri.port}. Start the SeniorSync Node.js backend (npm start) and allow port 3000 in Windows Firewall.',
         isNetworkError: true,
-      );
-    }
-    if (e is SocketException) {
-      return ApiException(
-        'Server is unreachable at $baseUrl. Check your Wi-Fi connection or update the Server URL.',
-        isNetworkError: true,
+        type: ApiErrorType.serverUnavailable,
       );
     }
     return ApiException(
-      'Unable to reach the server right now. Check the Server URL or try again.',
+      'Server unavailable at ${uri.host}:${uri.port}. Check Wi-Fi connectivity and verify the Server URL.',
       isNetworkError: true,
+      type: ApiErrorType.serverUnavailable,
     );
   }
 
-  Future<bool> checkHealth() async {
-    try {
-      final res = await http
-          .get(_uri('/health'), headers: _headers())
-          .timeout(const Duration(seconds: 4));
-      return res.statusCode == 200;
-    } catch (_) {
-      return false;
+  Map<String, dynamic> _parseResponse(int statusCode, String responseBody) {
+    Map<String, dynamic> data = {};
+    if (responseBody.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(responseBody);
+        if (decoded is Map<String, dynamic>) {
+          data = decoded;
+        }
+      } catch (_) {
+        // Leave data empty if server sent non-JSON text.
+      }
     }
+
+    if (statusCode >= 200 && statusCode < 300) {
+      return data;
+    }
+
+    final backendError = data['error']?.toString();
+    if (statusCode == 401) {
+      throw ApiException(
+        backendError ?? 'Authentication failed. Please check your credentials.',
+        statusCode: 401,
+        type: ApiErrorType.unauthorized,
+      );
+    }
+    if (statusCode == 403) {
+      throw ApiException(
+        backendError ?? 'Access denied for this account.',
+        statusCode: 403,
+        type: ApiErrorType.forbidden,
+      );
+    }
+    if (statusCode == 503) {
+      throw ApiException(
+        backendError ??
+            'Database unavailable. Ensure MongoDB is running and MONGODB_URI is configured.',
+        statusCode: 503,
+        type: ApiErrorType.databaseUnavailable,
+      );
+    }
+    throw ApiException(
+      backendError ?? 'Request failed ($statusCode).',
+      statusCode: statusCode,
+      type: statusCode >= 400 && statusCode < 500
+          ? ApiErrorType.validation
+          : ApiErrorType.serverError,
+    );
+  }
+
+  Future<HealthCheckResult> checkHealthDetailed() async {
+    try {
+      final data = await _execute(
+        method: 'GET',
+        path: '/health',
+        connectTimeout: ApiConfig.healthCheckTimeout,
+        sendTimeout: ApiConfig.healthCheckTimeout,
+        receiveTimeout: ApiConfig.healthCheckTimeout,
+      );
+      final dbConnected = data['database']?.toString() == 'connected';
+      return HealthCheckResult(
+        reachable: true,
+        databaseConnected: dbConnected,
+        message: dbConnected
+            ? 'Connected to SeniorSync API & MongoDB!'
+            : 'API is reachable, but MongoDB is disconnected. Check MONGODB_URI in backend/.env.',
+      );
+    } on ApiException catch (e) {
+      return HealthCheckResult(
+        reachable: false,
+        databaseConnected: false,
+        message: e.message,
+      );
+    }
+  }
+
+  Future<bool> checkHealth() async {
+    final result = await checkHealthDetailed();
+    return result.reachable;
   }
 
   Future<Map<String, dynamic>> get(
     String path, {
     Map<String, String>? query,
-    Duration timeout = const Duration(seconds: 8),
-  }) async {
-    try {
-      final res = await http
-          .get(_uri(path, query), headers: _headers())
-          .timeout(timeout);
-      return await _handleResponse(res);
-    } on ApiException {
-      rethrow;
-    } catch (e) {
-      throw _mapNetworkError(e);
-    }
+    Duration? timeout,
+  }) {
+    return _execute(
+      method: 'GET',
+      path: path,
+      query: query,
+      receiveTimeout: timeout,
+    );
   }
 
   Future<Map<String, dynamic>> post(
     String path, [
     Map<String, dynamic>? body,
-    Duration timeout = const Duration(seconds: 8),
-  ]) async {
-    try {
-      final res = await http
-          .post(
-            _uri(path),
-            headers: _headers(),
-            body: body != null ? jsonEncode(body) : null,
-          )
-          .timeout(timeout);
-      return await _handleResponse(res);
-    } on ApiException {
-      rethrow;
-    } catch (e) {
-      throw _mapNetworkError(e);
-    }
+    Duration? timeout,
+  ]) {
+    return _execute(
+      method: 'POST',
+      path: path,
+      body: body,
+      connectTimeout: timeout,
+      receiveTimeout: timeout,
+    );
   }
 
   Future<Map<String, dynamic>> put(
     String path,
     Map<String, dynamic> body, {
-    Duration timeout = const Duration(seconds: 8),
-  }) async {
-    try {
-      final res = await http
-          .put(
-            _uri(path),
-            headers: _headers(),
-            body: jsonEncode(body),
-          )
-          .timeout(timeout);
-      return await _handleResponse(res);
-    } on ApiException {
-      rethrow;
-    } catch (e) {
-      throw _mapNetworkError(e);
-    }
+    Duration? timeout,
+  }) {
+    return _execute(
+      method: 'PUT',
+      path: path,
+      body: body,
+      receiveTimeout: timeout,
+    );
   }
 
   Future<Map<String, dynamic>> patch(
     String path,
     Map<String, dynamic> body, {
-    Duration timeout = const Duration(seconds: 8),
-  }) async {
-    try {
-      final res = await http
-          .patch(
-            _uri(path),
-            headers: _headers(),
-            body: jsonEncode(body),
-          )
-          .timeout(timeout);
-      return await _handleResponse(res);
-    } on ApiException {
-      rethrow;
-    } catch (e) {
-      throw _mapNetworkError(e);
-    }
+    Duration? timeout,
+  }) {
+    return _execute(
+      method: 'PATCH',
+      path: path,
+      body: body,
+      receiveTimeout: timeout,
+    );
   }
 
   Future<Map<String, dynamic>> delete(
     String path, {
-    Duration timeout = const Duration(seconds: 8),
-  }) async {
-    try {
-      final res = await http
-          .delete(_uri(path), headers: _headers())
-          .timeout(timeout);
-      return await _handleResponse(res);
-    } on ApiException {
-      rethrow;
-    } catch (e) {
-      throw _mapNetworkError(e);
-    }
+    Duration? timeout,
+  }) {
+    return _execute(
+      method: 'DELETE',
+      path: path,
+      receiveTimeout: timeout,
+    );
   }
 }

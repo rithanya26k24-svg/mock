@@ -1,3 +1,4 @@
+const os = require('os');
 const express = require('express');
 const cors = require('cors');
 const config = require('./config');
@@ -21,12 +22,41 @@ const announcementRoutes = require('./routes/announcements');
 const attendanceRoutes = require('./routes/attendance');
 const notificationRoutes = require('./routes/notifications');
 
+function getLanAddresses() {
+  const results = [];
+  const interfaces = os.networkInterfaces();
+  for (const name of Object.keys(interfaces)) {
+    for (const iface of interfaces[name] || []) {
+      if (iface.family === 'IPv4' && !iface.internal) {
+        results.push({ name, address: iface.address });
+      }
+    }
+  }
+  return results;
+}
+
 function createApp() {
   loadDb(); // Ensure local domain seed store is initialized.
 
   const app = express();
-  app.use(cors());
+  app.use(
+    cors({
+      origin: '*',
+      methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+      allowedHeaders: ['Content-Type', 'Authorization', 'Accept'],
+    })
+  );
   app.use(express.json({ limit: '1mb' }));
+
+  // Lightweight request logger to aid connectivity diagnostics.
+  app.use((req, res, next) => {
+    const start = Date.now();
+    res.on('finish', () => {
+      const ms = Date.now() - start;
+      console.log(`[API] ${req.method} ${req.originalUrl} -> ${res.statusCode} (${ms}ms)`);
+    });
+    next();
+  });
 
   app.get('/api/health', (_req, res) => {
     res.json({
@@ -66,28 +96,39 @@ function createApp() {
 }
 
 async function startServer() {
-  try {
-    await connectMongo(config.mongoUri);
-    console.log(`Connected to MongoDB at ${config.mongoUri}`);
-    await seedDemoUsers();
-    console.log('Seeded demo users in MongoDB (if not already present)');
-  } catch (err) {
-    console.warn(
-      'MongoDB connection failed at startup:',
-      err.message,
-      '\nAuth endpoints will return 503 until MongoDB is reachable.'
-    );
-  }
-
   const app = createApp();
-  return app.listen(config.port, config.host, () => {
+  const server = app.listen(config.port, config.host, () => {
     console.log(
       `SeniorSync API listening on http://${config.host}:${config.port}`
     );
-    console.log('Health check: /api/health');
-    console.log('Demo user login: user@seniorsync.app / SeniorSync2026!');
+    console.log(`  Localhost:        http://127.0.0.1:${config.port}/api`);
+    console.log(`  Android Emulator: http://10.0.2.2:${config.port}/api`);
+    for (const lan of getLanAddresses()) {
+      console.log(
+        `  LAN (${lan.name}): http://${lan.address}:${config.port}/api`
+      );
+    }
+    console.log('Demo user login:  user@seniorsync.app / SeniorSync2026!');
     console.log('Demo admin login: admin@seniorsync.app / AdminSync2026!');
   });
+
+  // Connect to MongoDB in the background so /api/health answers immediately
+  // instead of blocking port 3000 and causing client connection timeouts.
+  connectMongo(config.mongoUri)
+    .then(async () => {
+      console.log(`Connected to MongoDB at ${config.mongoUri}`);
+      await seedDemoUsers();
+      console.log('Seeded demo users in MongoDB (if not already present)');
+    })
+    .catch((err) => {
+      console.warn(
+        'MongoDB connection failed at startup:',
+        err.message,
+        '\nAuth/event/venue endpoints will return 503 until MongoDB is reachable.'
+      );
+    });
+
+  return server;
 }
 
 if (require.main === module) {

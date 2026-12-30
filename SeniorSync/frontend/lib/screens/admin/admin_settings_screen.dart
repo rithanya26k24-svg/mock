@@ -6,49 +6,13 @@ import '../../providers/settings_provider.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/common_widgets.dart';
 import '../../widgets/responsive_layout.dart';
+import '../../widgets/server_config_dialog.dart';
 
 class AdminSettingsScreen extends StatelessWidget {
   const AdminSettingsScreen({super.key});
 
   Future<void> _showServerDialog(BuildContext context) async {
-    final settings = context.read<SettingsProvider>();
-    final ctrl = TextEditingController(text: settings.baseUrl);
-    await showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Backend Server URL'),
-        content: TextField(
-          controller: ctrl,
-          decoration: const InputDecoration(
-            labelText: 'API Base URL',
-            hintText: 'http://10.0.2.2:3000/api',
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Cancel'),
-          ),
-          ElevatedButton(
-            onPressed: () async {
-              final ok = await settings.updateBaseUrl(ctrl.text);
-              if (!ctx.mounted) return;
-              Navigator.of(ctx).pop();
-              if (!context.mounted) return;
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Text(ok
-                      ? 'Backend connected!'
-                      : 'Could not reach backend at that URL.'),
-                ),
-              );
-            },
-            child: const Text('Save & Test'),
-          ),
-        ],
-      ),
-    );
-    ctrl.dispose();
+    await showServerConfigDialog(context);
   }
 
   @override

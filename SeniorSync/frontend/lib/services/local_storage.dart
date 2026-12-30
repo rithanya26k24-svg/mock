@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../config/api_config.dart';
 
 class LocalStorage {
   static const _keyToken = 'ss_auth_token';
@@ -11,7 +12,7 @@ class LocalStorage {
   static const _keyRemindersEnabled = 'ss_reminders_enabled';
   static const _keyLocalAccounts = 'ss_local_accounts';
 
-  static const String defaultAndroidBaseUrl = 'http://10.0.2.2:3000/api';
+  static const String defaultAndroidBaseUrl = ApiConfig.defaultBaseUrl;
 
   Future<SharedPreferences> get _prefs => SharedPreferences.getInstance();
 

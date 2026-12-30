@@ -14,9 +14,15 @@ class _TimeoutHttpOverrides extends HttpOverrides {
 
 class _TimeoutHttpClient implements HttpClient {
   @override
+  Duration? connectionTimeout;
+
+  @override
   Future<HttpClientRequest> openUrl(String method, Uri url) {
     throw TimeoutException('Simulated timeout after 0:00:08.000000');
   }
+
+  @override
+  void close({bool force = false}) {}
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);

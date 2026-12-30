@@ -1,9 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import '../providers/auth_provider.dart';
-import '../providers/settings_provider.dart';
 import '../theme/app_theme.dart';
 import '../widgets/responsive_layout.dart';
+import '../widgets/server_config_dialog.dart';
 import 'register_screen.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -54,57 +54,7 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   Future<void> _showServerConfigDialog() async {
-    final settings = context.read<SettingsProvider>();
-    final ctrl = TextEditingController(text: settings.baseUrl);
-    await showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Backend Server URL'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'Use http://10.0.2.2:3000/api for the Android Emulator, or your computer LAN IP on a physical phone.',
-              style: TextStyle(fontSize: 14.5, color: AppColors.textSecondary),
-            ),
-            const SizedBox(height: 14),
-            TextField(
-              controller: ctrl,
-              decoration: const InputDecoration(
-                labelText: 'API Base URL',
-                hintText: 'http://10.0.2.2:3000/api',
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Cancel'),
-          ),
-          ElevatedButton(
-            onPressed: () async {
-              final ok = await settings.updateBaseUrl(ctrl.text);
-              if (!ctx.mounted) return;
-              Navigator.of(ctx).pop();
-              if (!mounted) return;
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Text(
-                    ok
-                        ? 'Connected to SeniorSync backend!'
-                        : 'Saved URL, but server is currently unreachable.',
-                  ),
-                ),
-              );
-            },
-            child: const Text('Save & Test'),
-          ),
-        ],
-      ),
-    );
-    ctrl.dispose();
+    await showServerConfigDialog(context);
   }
 
   @override
