@@ -3,6 +3,7 @@ class UserProfile {
   final String name;
   final String email;
   final String role; // 'user' or 'admin'
+  final bool active;
   final int? age;
   final String phone;
   final String bloodType;
@@ -18,6 +19,7 @@ class UserProfile {
     required this.name,
     required this.email,
     required this.role,
+    this.active = true,
     this.age,
     this.phone = '',
     this.bloodType = '',
@@ -37,6 +39,7 @@ class UserProfile {
       name: json['name']?.toString() ?? 'Senior User',
       email: json['email']?.toString() ?? '',
       role: json['role']?.toString() ?? 'user',
+      active: json['active'] != false,
       age: json['age'] is num ? (json['age'] as num).toInt() : null,
       phone: json['phone']?.toString() ?? '',
       bloodType: json['bloodType']?.toString() ?? '',
@@ -56,6 +59,7 @@ class UserProfile {
         'name': name,
         'email': email,
         'role': role,
+        'active': active,
         'age': age,
         'phone': phone,
         'bloodType': bloodType,
@@ -71,6 +75,7 @@ class UserProfile {
     String? name,
     String? email,
     String? role,
+    bool? active,
     int? age,
     String? phone,
     String? bloodType,
@@ -85,6 +90,7 @@ class UserProfile {
       name: name ?? this.name,
       email: email ?? this.email,
       role: role ?? this.role,
+      active: active ?? this.active,
       age: age ?? this.age,
       phone: phone ?? this.phone,
       bloodType: bloodType ?? this.bloodType,
@@ -245,30 +251,166 @@ class DashboardNotification {
 
 class AttendanceRecord {
   final String id;
+  final String userId;
+  final String userName;
+  final String? eventId;
   final String eventTitle;
+  final String venue;
   final String date; // YYYY-MM-DD
-  final String status; // 'present' | 'absent' | 'excused'
+  final String status; // 'going' | 'maybe' | 'not_going'
   final String note;
   final DateTime recordedAt;
 
   const AttendanceRecord({
     required this.id,
+    this.userId = '',
+    this.userName = '',
+    this.eventId,
     required this.eventTitle,
+    this.venue = '',
     required this.date,
     required this.status,
     this.note = '',
     required this.recordedAt,
   });
 
+  static String normalizeStatus(String raw) {
+    if (raw == 'present') return 'going';
+    if (raw == 'excused') return 'maybe';
+    if (raw == 'absent') return 'not_going';
+    return raw;
+  }
+
   factory AttendanceRecord.fromJson(Map<String, dynamic> json) {
     return AttendanceRecord(
       id: json['id']?.toString() ?? '',
+      userId: json['userId']?.toString() ?? '',
+      userName: json['userName']?.toString() ?? '',
+      eventId: json['eventId']?.toString(),
       eventTitle: json['eventTitle']?.toString() ?? 'Daily Wellness Check-In',
+      venue: json['venue']?.toString() ?? '',
       date: json['date']?.toString() ?? '',
-      status: json['status']?.toString() ?? 'present',
+      status: normalizeStatus(json['status']?.toString() ?? 'going'),
       note: json['note']?.toString() ?? '',
       recordedAt: DateTime.tryParse(json['recordedAt']?.toString() ?? '') ??
           DateTime.now(),
+    );
+  }
+}
+
+class VenueItem {
+  final String id;
+  final String name;
+  final String address;
+  final String city;
+  final String notes;
+  final int capacity;
+  final String mapUrl;
+
+  const VenueItem({
+    required this.id,
+    required this.name,
+    required this.address,
+    this.city = '',
+    this.notes = '',
+    this.capacity = 50,
+    this.mapUrl = '',
+  });
+
+  factory VenueItem.fromJson(Map<String, dynamic> json) {
+    return VenueItem(
+      id: json['id']?.toString() ?? '',
+      name: json['name']?.toString() ?? '',
+      address: json['address']?.toString() ?? '',
+      city: json['city']?.toString() ?? '',
+      notes: json['notes']?.toString() ?? '',
+      capacity: (json['capacity'] as num?)?.toInt() ?? 50,
+      mapUrl: json['mapUrl']?.toString() ?? '',
+    );
+  }
+
+  String get fullAddress =>
+      [address, city].where((s) => s.trim().isNotEmpty).join(', ');
+
+  String get effectiveMapUrl {
+    if (mapUrl.trim().isNotEmpty) return mapUrl.trim();
+    final q = [name, address, city].where((s) => s.trim().isNotEmpty).join(', ');
+    return 'https://www.google.com/maps/search/?api=1&query=${Uri.encodeComponent(q)}';
+  }
+}
+
+class EventAttendanceReportRow {
+  final String eventId;
+  final String eventTitle;
+  final String venue;
+  final int capacity;
+  final int going;
+  final int maybe;
+  final int notGoing;
+  final int totalResponses;
+  final int availableSpots;
+
+  const EventAttendanceReportRow({
+    required this.eventId,
+    required this.eventTitle,
+    this.venue = '',
+    this.capacity = 50,
+    this.going = 0,
+    this.maybe = 0,
+    this.notGoing = 0,
+    this.totalResponses = 0,
+    this.availableSpots = 50,
+  });
+
+  factory EventAttendanceReportRow.fromJson(Map<String, dynamic> json) {
+    return EventAttendanceReportRow(
+      eventId: json['eventId']?.toString() ?? '',
+      eventTitle: json['eventTitle']?.toString() ?? '',
+      venue: json['venue']?.toString() ?? '',
+      capacity: (json['capacity'] as num?)?.toInt() ?? 50,
+      going: (json['going'] as num?)?.toInt() ?? 0,
+      maybe: (json['maybe'] as num?)?.toInt() ?? 0,
+      notGoing: (json['notGoing'] as num?)?.toInt() ?? 0,
+      totalResponses: (json['totalResponses'] as num?)?.toInt() ?? 0,
+      availableSpots: (json['availableSpots'] as num?)?.toInt() ?? 0,
+    );
+  }
+}
+
+class MemberAttendanceReportRow {
+  final String userId;
+  final String name;
+  final String email;
+  final bool active;
+  final int going;
+  final int maybe;
+  final int notGoing;
+  final int totalResponses;
+  final int attendanceRate;
+
+  const MemberAttendanceReportRow({
+    required this.userId,
+    required this.name,
+    required this.email,
+    this.active = true,
+    this.going = 0,
+    this.maybe = 0,
+    this.notGoing = 0,
+    this.totalResponses = 0,
+    this.attendanceRate = 0,
+  });
+
+  factory MemberAttendanceReportRow.fromJson(Map<String, dynamic> json) {
+    return MemberAttendanceReportRow(
+      userId: json['userId']?.toString() ?? '',
+      name: json['name']?.toString() ?? '',
+      email: json['email']?.toString() ?? '',
+      active: json['active'] != false,
+      going: (json['going'] as num?)?.toInt() ?? 0,
+      maybe: (json['maybe'] as num?)?.toInt() ?? 0,
+      notGoing: (json['notGoing'] as num?)?.toInt() ?? 0,
+      totalResponses: (json['totalResponses'] as num?)?.toInt() ?? 0,
+      attendanceRate: (json['attendanceRate'] as num?)?.toInt() ?? 0,
     );
   }
 }
@@ -493,8 +635,17 @@ class CommunityEvent {
   final String description;
   final String provider;
   final String specialty;
+  final String? venueId;
   final String venue;
+  final String venueAddress;
+  final String venueNotes;
+  final String venueMapUrl;
   final int capacity;
+  final int goingCount;
+  final int maybeCount;
+  final int notGoingCount;
+  final int availableSpots;
+  final String? myResponse; // 'going' | 'maybe' | 'not_going'
   final String imageUrl;
   final bool published;
   final DateTime dateTime;
@@ -506,15 +657,33 @@ class CommunityEvent {
     this.description = '',
     this.provider = 'SeniorSync Center',
     this.specialty = 'Community Event',
+    this.venueId,
     this.venue = '',
+    this.venueAddress = '',
+    this.venueNotes = '',
+    this.venueMapUrl = '',
     this.capacity = 50,
+    this.goingCount = 0,
+    this.maybeCount = 0,
+    this.notGoingCount = 0,
+    this.availableSpots = 50,
+    this.myResponse,
     this.imageUrl = '',
     this.published = true,
     required this.dateTime,
     this.completed = false,
   });
 
+  String get effectiveMapUrl {
+    if (venueMapUrl.trim().isNotEmpty) return venueMapUrl.trim();
+    final q =
+        [venue, venueAddress].where((s) => s.trim().isNotEmpty).join(', ');
+    return 'https://www.google.com/maps/search/?api=1&query=${Uri.encodeComponent(q)}';
+  }
+
   factory CommunityEvent.fromJson(Map<String, dynamic> json) {
+    final cap = (json['capacity'] as num?)?.toInt() ?? 50;
+    final going = (json['goingCount'] as num?)?.toInt() ?? 0;
     return CommunityEvent(
       id: json['id']?.toString() ?? '',
       title: json['title']?.toString() ?? '',
@@ -522,8 +691,18 @@ class CommunityEvent {
           json['description']?.toString() ?? json['notes']?.toString() ?? '',
       provider: json['provider']?.toString() ?? 'SeniorSync Center',
       specialty: json['specialty']?.toString() ?? 'Community Event',
+      venueId: json['venueId']?.toString(),
       venue: json['venue']?.toString() ?? json['location']?.toString() ?? '',
-      capacity: (json['capacity'] as num?)?.toInt() ?? 50,
+      venueAddress: json['venueAddress']?.toString() ?? '',
+      venueNotes: json['venueNotes']?.toString() ?? '',
+      venueMapUrl: json['venueMapUrl']?.toString() ?? '',
+      capacity: cap,
+      goingCount: going,
+      maybeCount: (json['maybeCount'] as num?)?.toInt() ?? 0,
+      notGoingCount: (json['notGoingCount'] as num?)?.toInt() ?? 0,
+      availableSpots: (json['availableSpots'] as num?)?.toInt() ??
+          (cap - going).clamp(0, cap),
+      myResponse: json['myResponse']?.toString(),
       imageUrl: json['imageUrl']?.toString() ?? '',
       published: json['published'] != false,
       dateTime: DateTime.tryParse(json['dateTime']?.toString() ?? '') ??
@@ -538,7 +717,11 @@ class CommunityEvent {
         'description': description,
         'provider': provider,
         'specialty': specialty,
+        if (venueId != null) 'venueId': venueId,
         'venue': venue,
+        'venueAddress': venueAddress,
+        'venueNotes': venueNotes,
+        'venueMapUrl': venueMapUrl,
         'capacity': capacity,
         'imageUrl': imageUrl,
         'published': published,
@@ -551,8 +734,17 @@ class CommunityEvent {
     String? description,
     String? provider,
     String? specialty,
+    String? venueId,
     String? venue,
+    String? venueAddress,
+    String? venueNotes,
+    String? venueMapUrl,
     int? capacity,
+    int? goingCount,
+    int? maybeCount,
+    int? notGoingCount,
+    int? availableSpots,
+    String? myResponse,
     String? imageUrl,
     bool? published,
     DateTime? dateTime,
@@ -564,8 +756,17 @@ class CommunityEvent {
       description: description ?? this.description,
       provider: provider ?? this.provider,
       specialty: specialty ?? this.specialty,
+      venueId: venueId ?? this.venueId,
       venue: venue ?? this.venue,
+      venueAddress: venueAddress ?? this.venueAddress,
+      venueNotes: venueNotes ?? this.venueNotes,
+      venueMapUrl: venueMapUrl ?? this.venueMapUrl,
       capacity: capacity ?? this.capacity,
+      goingCount: goingCount ?? this.goingCount,
+      maybeCount: maybeCount ?? this.maybeCount,
+      notGoingCount: notGoingCount ?? this.notGoingCount,
+      availableSpots: availableSpots ?? this.availableSpots,
+      myResponse: myResponse ?? this.myResponse,
       imageUrl: imageUrl ?? this.imageUrl,
       published: published ?? this.published,
       dateTime: dateTime ?? this.dateTime,

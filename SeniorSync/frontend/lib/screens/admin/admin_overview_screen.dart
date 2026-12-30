@@ -6,6 +6,10 @@ import '../../providers/auth_provider.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/common_widgets.dart';
 import '../../widgets/responsive_layout.dart';
+import '../notifications_screen.dart';
+import 'admin_announcements_screen.dart';
+import 'admin_attendance_screen.dart';
+import 'admin_venues_screen.dart';
 
 class AdminOverviewScreen extends StatelessWidget {
   final ValueChanged<int> onNavigateTab;
@@ -36,6 +40,47 @@ class AdminOverviewScreen extends StatelessWidget {
           ],
         ),
         actions: [
+          Stack(
+            alignment: Alignment.center,
+            children: [
+              IconButton(
+                tooltip: 'Notifications',
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const NotificationsScreen(isAdmin: true),
+                  ),
+                ),
+                icon: const Icon(Icons.notifications_outlined, size: 28),
+              ),
+              if (adminData.unreadNotificationsCount > 0)
+                Positioned(
+                  right: 8,
+                  top: 8,
+                  child: IgnorePointer(
+                    child: Container(
+                      padding:
+                          const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                      decoration: const BoxDecoration(
+                        color: AppColors.sos,
+                        shape: BoxShape.circle,
+                      ),
+                      constraints:
+                          const BoxConstraints(minWidth: 18, minHeight: 18),
+                      child: Center(
+                        child: Text(
+                          '${adminData.unreadNotificationsCount}',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
           Padding(
             padding: const EdgeInsets.only(right: 12),
             child: StatusBadge(
@@ -165,6 +210,43 @@ class AdminOverviewScreen extends StatelessWidget {
                     onPressed: () => onNavigateTab(2),
                     icon: const Icon(Icons.manage_accounts_rounded),
                     label: const Text('Manage Members'),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 10,
+              runSpacing: 10,
+              children: [
+                ActionChip(
+                  avatar: const Icon(Icons.location_on_outlined,
+                      size: 18, color: AppColors.violet),
+                  label: const Text('Venues'),
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const AdminVenuesScreen(),
+                    ),
+                  ),
+                ),
+                ActionChip(
+                  avatar: const Icon(Icons.campaign_outlined,
+                      size: 18, color: AppColors.amber),
+                  label: const Text('Announcements'),
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const AdminAnnouncementsScreen(),
+                    ),
+                  ),
+                ),
+                ActionChip(
+                  avatar: const Icon(Icons.fact_check_outlined,
+                      size: 18, color: AppColors.sage),
+                  label: const Text('Attendance Reports'),
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const AdminAttendanceScreen(),
+                    ),
                   ),
                 ),
               ],

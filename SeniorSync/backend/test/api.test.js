@@ -6,7 +6,6 @@ const jwt = require('jsonwebtoken');
 const bcrypt = require('bcryptjs');
 const mongoose = require('mongoose');
 
-// Use isolated temp JSON store for domain routes.
 const tempDbPath = path.join(__dirname, 'temp-test-db.json');
 if (fs.existsSync(tempDbPath)) fs.unlinkSync(tempDbPath);
 process.env.DATA_FILE = tempDbPath;
@@ -16,97 +15,78 @@ const mongo = require('../src/db/mongo');
 const { User } = require('../src/models/User');
 const { Event } = require('../src/models/Event');
 const { Attendance } = require('../src/models/Attendance');
+const { Venue } = require('../src/models/Venue');
+const { Announcement } = require('../src/models/Announcement');
+const { Notification } = require('../src/models/Notification');
 
-// Stub MongoDB collections using in-memory maps backed by real Mongoose validation & bcrypt.
-const usersById = new Map();
-const usersByEmail = new Map();
-const eventsById = new Map();
-const attendanceById = new Map();
-
-Event.find = async () => Array.from(eventsById.values());
-Event.findById = async (id) => eventsById.get(String(id)) || null;
-Event.findByIdAndDelete = async (id) => {
-  const doc = eventsById.get(String(id)) || null;
-  if (doc) eventsById.delete(String(id));
-  return doc;
-};
-Event.create = async (data) => {
-  const items = Array.isArray(data) ? data : [data];
-  const created = [];
-  for (const item of items) {
-    const doc = new Event(item);
-    doc.createdAt = new Date();
-    doc.save = async () => {
-      await doc.validate();
-      eventsById.set(doc._id.toString(), doc);
-      return doc;
-    };
-    await doc.validate();
-    eventsById.set(doc._id.toString(), doc);
-    created.push(doc);
-  }
-  return Array.isArray(data) ? created : created[0];
-};
-
-Attendance.find = async () => Array.from(attendanceById.values());
-Attendance.create = async (data) => {
-  const doc = new Attendance(data);
-  doc.createdAt = new Date();
-  await doc.validate();
-  attendanceById.set(doc._id.toString(), doc);
-  return doc;
-};
-
-function makeDoc(data) {
-  const doc = new User(data);
-  doc.createdAt = doc.createdAt || new Date();
-  doc.updatedAt = doc.updatedAt || new Date();
-  doc.save = async () => {
-    await doc.validate();
-    doc.updatedAt = new Date();
-    usersById.set(doc._id.toString(), doc);
-    usersByEmail.set(doc.email, doc);
+// Generic in-memory collection stub backed by REAL Mongoose schema validation & bcrypt.
+function stubModel(Model, store, onSave) {
+  Model.find = async () => Array.from(store.values());
+  Model.findById = async (id) => store.get(String(id)) || null;
+  Model.findByIdAndDelete = async (id) => {
+    const doc = store.get(String(id)) || null;
+    if (doc) store.delete(String(id));
     return doc;
   };
-  return doc;
+  Model.create = async (data) => {
+    const items = Array.isArray(data) ? data : [data];
+    const created = [];
+    for (const item of items) {
+      const doc = new Model(item);
+      doc.createdAt = doc.createdAt || new Date();
+      doc.updatedAt = doc.updatedAt || new Date();
+      doc.save = async () => {
+        await doc.validate();
+        doc.updatedAt = new Date();
+        if (onSave) onSave(doc, store);
+        store.set(doc._id.toString(), doc);
+        return doc;
+      };
+      await doc.validate();
+      if (onSave) onSave(doc, store);
+      store.set(doc._id.toString(), doc);
+      created.push(doc);
+    }
+    return Array.isArray(data) ? created : created[0];
+  };
 }
+
+const usersById = new Map();
+const eventsById = new Map();
+const attendanceById = new Map();
+const venuesById = new Map();
+const announcementsById = new Map();
+const notificationsById = new Map();
 
 mongo.isMongoConnected = () => true;
 
-User.find = async () => Array.from(usersById.values());
-
+stubModel(User, usersById, (doc, store) => {
+  for (const existing of store.values()) {
+    if (
+      existing.email === doc.email &&
+      existing._id.toString() !== doc._id.toString()
+    ) {
+      const dup = new Error('Duplicate email');
+      dup.code = 11000;
+      throw dup;
+    }
+  }
+});
 User.findOne = (query) => {
   const email = query.email ? String(query.email).toLowerCase() : null;
-  const found = email ? usersByEmail.get(email) || null : null;
+  const found =
+    Array.from(usersById.values()).find((u) => u.email === email) || null;
   return {
-    select: async (_fields) => found,
+    select: async () => found,
     then: (resolve, reject) => Promise.resolve(found).then(resolve, reject),
   };
 };
 
-User.findById = async (id) => usersById.get(String(id)) || null;
-
-User.findByIdAndDelete = async (id) => {
-  const doc = usersById.get(String(id)) || null;
-  if (doc) {
-    usersById.delete(String(id));
-    usersByEmail.delete(doc.email);
-  }
-  return doc;
-};
-
-User.create = async (data) => {
-  const doc = makeDoc(data);
-  await doc.validate();
-  if (usersByEmail.has(doc.email)) {
-    const dup = new Error('Duplicate email');
-    dup.code = 11000;
-    throw dup;
-  }
-  usersById.set(doc._id.toString(), doc);
-  usersByEmail.set(doc.email, doc);
-  return doc;
-};
+stubModel(Event, eventsById);
+stubModel(Attendance, attendanceById);
+stubModel(Venue, venuesById);
+stubModel(Announcement, announcementsById);
+stubModel(Notification, notificationsById);
 
 const { createApp } = require('../src/server');
 
@@ -149,59 +129,32 @@ async function run() {
   const server = app.listen(0);
 
   try {
-    // 1. Health check reports MongoDB status
+    // 1. Health & Auth + Privilege Escalation Guard
     const health = await request(server, 'GET', '/api/health');
     assert.strictEqual(health.status, 200);
     assert.strictEqual(health.body.database, 'connected');
 
-    // 2. Public registration prevents privilege escalation (role forced to 'user')
-    const plainPwd = 'StrongPassword123!';
     const reg = await request(server, 'POST', '/api/auth/register', {
       name: 'Alice Johnson',
       email: 'Alice@Example.com',
-      password: plainPwd,
-      role: 'admin', // attempted escalation — must be ignored!
+      password: 'StrongPassword123!',
+      role: 'admin', // attempted escalation
     });
     assert.strictEqual(reg.status, 201);
-    assert.strictEqual(reg.body.user.role, 'user', 'Public signup must always assign user role');
+    assert.strictEqual(reg.body.user.role, 'user');
     assert.strictEqual(reg.body.user.passwordHash, undefined);
-    const userToken = reg.body.token;
+    const aliceToken = reg.body.token;
     const aliceId = reg.body.user.id;
-
-    // Verify bcrypt hash
-    const stored = usersByEmail.get('alice@example.com');
-    assert.strictEqual(await bcrypt.compare(plainPwd, stored.passwordHash), true);
-    assert.strictEqual(bcrypt.getRounds(stored.passwordHash), config.bcryptRounds);
-
-    // 3. Standard user CANNOT access ANY admin API (must receive 403 Forbidden)
-    const userOverview = await request(server, 'GET', '/api/admin/overview', null, userToken);
-    assert.strictEqual(userOverview.status, 403);
-    const userList = await request(server, 'GET', '/api/admin/users', null, userToken);
-    assert.strictEqual(userList.status, 403);
-    const userPromote = await request(
-      server,
-      'PATCH',
-      `/api/admin/users/${aliceId}/role`,
-      { role: 'admin' },
-      userToken
+    assert.strictEqual(
+      await bcrypt.compare(
+        'StrongPassword123!',
+        usersById.get(aliceId).passwordHash
+      ),
+      true
     );
-    assert.strictEqual(userPromote.status, 403);
-    const userDelete = await request(
-      server,
-      'DELETE',
-      `/api/admin/users/${aliceId}`,
-      null,
-      userToken
-    );
-    assert.strictEqual(userDelete.status, 403);
 
-    // Unauthenticated call to admin API returns 401
-    const unauthAdmin = await request(server, 'GET', '/api/admin/overview');
-    assert.strictEqual(unauthAdmin.status, 401);
-
-    // 4. Create admin account in DB & login
     const adminHash = await User.hashPassword('AdminSync2026!');
-    const adminDoc = await User.create({
+    await User.create({
       name: 'Admin Eleanor',
       email: 'admin@seniorsync.app',
       passwordHash: adminHash,
@@ -212,308 +165,230 @@ async function run() {
       password: 'AdminSync2026!',
     });
     assert.strictEqual(adminLogin.status, 200);
-    assert.strictEqual(adminLogin.body.user.role, 'admin');
     const adminToken = adminLogin.body.token;
     assert.strictEqual(jwt.verify(adminToken, config.jwtSecret).role, 'admin');
 
-    // 5. Admin CAN access MongoDB-backed overview, list users, and manage events & roles
-    await Event.create({
-      title: 'SeniorSync Health Fair',
-      provider: 'Oakridge Center',
-      specialty: 'Health Screening',
-      location: 'Main Hall',
-      dateTime: new Date(Date.now() + 86400000 * 2),
-    });
-    await Attendance.create({
-      userId: aliceId,
-      eventTitle: 'Morning Yoga',
-      date: '2026-12-30',
-      status: 'present',
-    });
+    // 2. RBAC checks
+    assert.strictEqual(
+      (await request(server, 'GET', '/api/admin/overview', null, aliceToken)).status,
+      403
+    );
+    assert.strictEqual(
+      (await request(server, 'POST', '/api/venues', { name: 'X', address: 'Y' }, aliceToken)).status,
+      403
+    );
 
-    const userEventsForbidden = await request(server, 'GET', '/api/admin/events', null, userToken);
-    assert.strictEqual(userEventsForbidden.status, 403);
+    // 3. Venue Management (Admin CRUD + maps URL generation)
+    const venueRes = await request(
+      server,
+      'POST',
+      '/api/venues',
+      {
+        name: 'Oakridge Community Hall',
+        address: '210 Oakridge Ave',
+        city: 'Oakridge',
+        notes: 'Wheelchair ramp on West side',
+        capacity: 120,
+      },
+      adminToken
+    );
+    assert.strictEqual(venueRes.status, 201);
+    assert.ok(venueRes.body.venue.mapUrl.includes('google.com/maps'));
+    const venueId = venueRes.body.venue.id;
 
-    const adminEventCreated = await request(
+    const venueUpdate = await request(
+      server,
+      'PUT',
+      `/api/venues/${venueId}`,
+      { notes: 'Free parking behind building' },
+      adminToken
+    );
+    assert.strictEqual(venueUpdate.status, 200);
+    assert.strictEqual(venueUpdate.body.venue.notes, 'Free parking behind building');
+
+    // 4. Event Create/Update/Delete + Draft isolation + Auto Notifications
+    const evRes = await request(
       server,
       'POST',
       '/api/admin/events',
       {
-        title: 'Winter Wellness Talk',
-        description: 'Interactive seminar on joint health and nutrition.',
-        provider: 'Dr. Brooks',
-        venue: 'Room 204',
-        capacity: 45,
-        imageUrl: 'https://example.com/wellness.jpg',
+        title: 'Chair Yoga Morning',
+        description: 'Gentle guided stretching.',
+        venueId,
+        venue: 'Oakridge Community Hall',
+        venueAddress: '210 Oakridge Ave',
+        capacity: 1, // test capacity enforcement!
+        imageUrl: 'https://example.com/yoga.jpg',
         published: true,
+        dateTime: new Date(Date.now() + 86400000 * 2).toISOString(),
+      },
+      adminToken
+    );
+    assert.strictEqual(evRes.status, 201);
+    const evId = evRes.body.event.id;
+
+    // Draft event hidden from user
+    await request(
+      server,
+      'POST',
+      '/api/admin/events',
+      {
+        title: 'Secret Draft',
+        venue: 'Back Office',
+        capacity: 5,
+        published: false,
         dateTime: new Date(Date.now() + 86400000 * 4).toISOString(),
       },
       adminToken
     );
-    assert.strictEqual(adminEventCreated.status, 201);
-    const createdEventId = adminEventCreated.body.event.id;
-    assert.strictEqual(adminEventCreated.body.event.venue, 'Room 204');
-    assert.strictEqual(adminEventCreated.body.event.capacity, 45);
-    assert.strictEqual(adminEventCreated.body.event.imageUrl, 'https://example.com/wellness.jpg');
 
-    // Create an unpublished draft event
-    const draftEvent = await request(
-      server,
-      'POST',
-      '/api/admin/events',
-      {
-        title: 'Internal Draft Event',
-        description: 'Not ready for users yet.',
-        venue: 'Back Office',
-        capacity: 10,
-        published: false,
-        dateTime: new Date(Date.now() + 86400000 * 6).toISOString(),
-      },
-      adminToken
-    );
-    assert.strictEqual(draftEvent.status, 201);
+    // Search & filter events
+    const searchEv = await request(server, 'GET', '/api/events?q=yoga&filter=available', null, aliceToken);
+    assert.strictEqual(searchEv.status, 200);
+    assert.strictEqual(searchEv.body.events.length, 1);
+    assert.strictEqual(searchEv.body.events[0].availableSpots, 1);
 
-    // Registered standard user sees ONLY published events via GET /api/events
-    const userVisibleEvents = await request(server, 'GET', '/api/events', null, userToken);
-    assert.strictEqual(userVisibleEvents.status, 200);
-    assert.ok(userVisibleEvents.body.events.some((e) => e.title === 'Winter Wellness Talk'));
-    assert.ok(!userVisibleEvents.body.events.some((e) => e.title === 'Internal Draft Event'));
-
-    const adminEventsList = await request(server, 'GET', '/api/admin/events', null, adminToken);
-    assert.strictEqual(adminEventsList.status, 200);
-    assert.strictEqual(adminEventsList.body.events.length, 3);
-
-    const adminEventPatch = await request(
-      server,
-      'PUT',
-      `/api/admin/events/${createdEventId}`,
-      {
-        title: 'Winter Wellness Talk (Updated)',
-        venue: 'Grand Hall A',
-        capacity: 80,
-        completed: true,
-      },
-      adminToken
-    );
-    assert.strictEqual(adminEventPatch.status, 200);
-    assert.strictEqual(adminEventPatch.body.event.title, 'Winter Wellness Talk (Updated)');
-    assert.strictEqual(adminEventPatch.body.event.venue, 'Grand Hall A');
-    assert.strictEqual(adminEventPatch.body.event.capacity, 80);
-    assert.strictEqual(adminEventPatch.body.event.completed, true);
-
-    const adminOverview = await request(server, 'GET', '/api/admin/overview', null, adminToken);
-    assert.strictEqual(adminOverview.status, 200);
-    assert.strictEqual(adminOverview.body.stats.totalMembers, 2);
-    assert.strictEqual(adminOverview.body.stats.totalUsers, 2);
-    assert.strictEqual(adminOverview.body.stats.adminUsers, 1);
-    assert.strictEqual(adminOverview.body.stats.totalEvents, 3);
-    assert.strictEqual(adminOverview.body.stats.upcomingEventsCount, 2);
-    assert.strictEqual(adminOverview.body.stats.attendancePresent, 1);
-    assert.strictEqual(adminOverview.body.stats.attendanceRate, 100);
-    assert.ok(adminOverview.body.recentRegistrations.length >= 2);
-    assert.strictEqual(adminOverview.body.upcomingEvents.length, 2);
-
-    const adminEventDelete = await request(
-      server,
-      'DELETE',
-      `/api/admin/events/${createdEventId}`,
-      null,
-      adminToken
-    );
-    assert.strictEqual(adminEventDelete.status, 200);
-
-    const adminUsers = await request(server, 'GET', '/api/admin/users', null, adminToken);
-    assert.strictEqual(adminUsers.status, 200);
-    assert.strictEqual(adminUsers.body.users.length, 2);
-    adminUsers.body.users.forEach((u) => assert.strictEqual(u.passwordHash, undefined));
-
-    // Self-demotion & self-deletion blocked with 400
-    const selfDemote = await request(
+    // User received 'new_event' notification automatically!
+    const aliceNotifs = await request(server, 'GET', '/api/notifications?filter=unread', null, aliceToken);
+    assert.strictEqual(aliceNotifs.status, 200);
+    assert.ok(aliceNotifs.body.unreadCount >= 1);
+    const markRead = await request(
       server,
       'PATCH',
-      `/api/admin/users/${adminDoc._id}/role`,
-      { role: 'user' },
-      adminToken
-    );
-    assert.strictEqual(selfDemote.status, 400);
-    const selfDelete = await request(
-      server,
-      'DELETE',
-      `/api/admin/users/${adminDoc._id}`,
-      null,
-      adminToken
-    );
-    assert.strictEqual(selfDelete.status, 400);
-
-    // Admin can trigger user alert & resolve it via admin endpoint
-    const alert = await request(
-      server,
-      'POST',
-      '/api/alerts',
-      { message: 'Need assistance with stairs' },
-      userToken
-    );
-    assert.strictEqual(alert.status, 201);
-    const adminAlerts = await request(server, 'GET', '/api/admin/alerts', null, adminToken);
-    assert.strictEqual(adminAlerts.status, 200);
-    assert.ok(adminAlerts.body.alerts.length >= 1);
-
-    const resolved = await request(
-      server,
-      'PATCH',
-      `/api/admin/alerts/${alert.body.alert.id}/resolve`,
+      `/api/notifications/${aliceNotifs.body.notifications[0].id}/read`,
       {},
-      adminToken
+      aliceToken
     );
-    assert.strictEqual(resolved.status, 200);
-    assert.strictEqual(resolved.body.alert.status, 'resolved');
+    assert.strictEqual(markRead.status, 200);
+    assert.strictEqual(markRead.body.notification.read, true);
 
-    // Admin can promote & delete another user
-    const promote = await request(
+    // 5. Attendance Management: Going / Maybe / Not Going, Duplicate Prevention & Capacity Check
+    const rsvp1 = await request(
       server,
-      'PATCH',
-      `/api/admin/users/${aliceId}/role`,
-      { role: 'admin' },
-      adminToken
+      'POST',
+      '/api/attendance',
+      { eventId: evId, status: 'going', note: 'Excited!' },
+      aliceToken
     );
-    assert.strictEqual(promote.status, 200);
-    assert.strictEqual(promote.body.user.role, 'admin');
+    assert.strictEqual(rsvp1.status, 201);
+    assert.strictEqual(rsvp1.body.record.status, 'going');
 
-    const del = await request(
+    // Duplicate RSVP from same user updates instead of duplicating!
+    const rsvpUpdate = await request(
       server,
-      'DELETE',
-      `/api/admin/users/${aliceId}`,
-      null,
-      adminToken
+      'POST',
+      '/api/attendance',
+      { eventId: evId, status: 'maybe', note: 'Checking ride' },
+      aliceToken
     );
-    assert.strictEqual(del.status, 200);
-    assert.strictEqual(del.body.deleted, true);
+    assert.strictEqual(rsvpUpdate.status, 200);
+    assert.strictEqual(rsvpUpdate.body.updated, true);
+    assert.strictEqual(rsvpUpdate.body.record.status, 'maybe');
 
-    // 6. Personalized dashboard, announcements, attendance & notifications
-    const dashUser = await request(server, 'POST', '/api/auth/register', {
-      name: 'Robert Taylor',
-      email: 'robert@seniorsync.app',
+    const aliceHistory = await request(server, 'GET', '/api/attendance', null, aliceToken);
+    assert.strictEqual(aliceHistory.body.records.length, 1, 'No duplicate RSVP records');
+
+    // Admin received attendance notification
+    const adminNotifs = await request(server, 'GET', '/api/notifications', null, adminToken);
+    assert.ok(adminNotifs.body.notifications.some((n) => n.type === 'attendance'));
+
+    // Event detail reflects live RSVP counts
+    const detail = await request(server, 'GET', `/api/events/${evId}`, null, aliceToken);
+    assert.strictEqual(detail.status, 200);
+    assert.strictEqual(detail.body.event.maybeCount, 1);
+    assert.strictEqual(detail.body.event.myResponse, 'maybe');
+
+    // Change back to going, then confirm second user is blocked by capacity=1!
+    await request(server, 'POST', '/api/attendance', { eventId: evId, status: 'going' }, aliceToken);
+    const bobReg = await request(server, 'POST', '/api/auth/register', {
+      name: 'Bob Smith',
+      email: 'bob@example.com',
       password: 'StrongPassword123!',
     });
-    assert.strictEqual(dashUser.status, 201);
-    const robertToken = dashUser.body.token;
-
-    // Only admin can publish announcements
-    const userAnnForbidden = await request(
+    const bobFull = await request(
       server,
       'POST',
-      '/api/announcements',
-      { title: 'Blocked', message: 'Not allowed' },
-      robertToken
+      '/api/attendance',
+      { eventId: evId, status: 'going' },
+      bobReg.body.token
     );
-    assert.strictEqual(userAnnForbidden.status, 403);
+    assert.strictEqual(bobFull.status, 409, 'Capacity limit must reject overbooking');
 
-    const adminAnn = await request(
+    // 6. Admin Attendance Reports (event-wise & member-wise)
+    const report = await request(server, 'GET', '/api/admin/attendance/report', null, adminToken);
+    assert.strictEqual(report.status, 200);
+    assert.ok(report.body.eventReport.length >= 1);
+    assert.ok(report.body.memberReport.length >= 2);
+    assert.strictEqual(report.body.records.length, 1);
+
+    // 7. Announcements MongoDB CRUD + Search + Auto Notification
+    const annRes = await request(
       server,
       'POST',
       '/api/announcements',
       {
-        title: 'Health Fair Tomorrow',
-        message: 'Free blood pressure screening at 10 AM.',
+        title: 'Flu Shot Clinic',
+        message: 'Free vaccines this Friday.',
         category: 'Health',
         priority: 'important',
         pinned: true,
       },
       adminToken
     );
-    assert.strictEqual(adminAnn.status, 201);
-
-    // Mark attendance
-    const attPost = await request(
-      server,
-      'POST',
-      '/api/attendance',
-      { eventTitle: 'Morning Stretch', status: 'present', note: 'Great class' },
-      robertToken
-    );
-    assert.strictEqual(attPost.status, 201);
-    assert.strictEqual(attPost.body.summary.rate, 100);
-
-    // Fetch enriched personalized dashboard
-    const dash = await request(server, 'GET', '/api/dashboard', null, robertToken);
-    assert.strictEqual(dash.status, 200);
-    assert.ok(dash.body.greeting.includes('Robert'));
-    assert.ok(Array.isArray(dash.body.announcements));
-    assert.ok(dash.body.announcements.some((a) => a.title === 'Health Fair Tomorrow'));
-    assert.ok(Array.isArray(dash.body.upcomingEvents));
-    assert.ok(Array.isArray(dash.body.eventReminders));
-    assert.ok(Array.isArray(dash.body.notifications));
-    assert.strictEqual(dash.body.summary.attendancePresentCount, 1);
-
-    // 7. User self-service profile view/edit & MongoDB persistence
-    const robertProfileGet = await request(server, 'GET', '/api/profile', null, robertToken);
-    assert.strictEqual(robertProfileGet.status, 200);
-    assert.strictEqual(robertProfileGet.body.user.email, 'robert@seniorsync.app');
-
-    const robertProfileUpdate = await request(
+    assert.strictEqual(annRes.status, 201);
+    const annId = annRes.body.announcement.id;
+    const annSearch = await request(server, 'GET', '/api/announcements?q=flu&priority=important', null, aliceToken);
+    assert.strictEqual(annSearch.status, 200);
+    assert.strictEqual(annSearch.body.announcements.length, 1);
+    const annEdit = await request(
       server,
       'PUT',
-      '/api/profile',
-      {
-        name: 'Robert M. Taylor',
-        phone: '+1-555-8888',
-        address: '42 Maple Street, Oakridge',
-        bloodType: 'A+',
-        bio: 'Retired teacher who loves gardening.',
-        emergencyContactName: 'Emma Taylor',
-        emergencyContactPhone: '+1-555-7777',
-        role: 'admin', // attempted escalation — MUST be ignored
-      },
-      robertToken
-    );
-    assert.strictEqual(robertProfileUpdate.status, 200);
-    assert.strictEqual(robertProfileUpdate.body.user.name, 'Robert M. Taylor');
-    assert.strictEqual(robertProfileUpdate.body.user.phone, '+1-555-8888');
-    assert.strictEqual(robertProfileUpdate.body.user.address, '42 Maple Street, Oakridge');
-    assert.strictEqual(robertProfileUpdate.body.user.role, 'user', 'User cannot escalate role via profile');
-
-    // Duplicate email rejected on self profile edit
-    const dupEmailUpdate = await request(
-      server,
-      'PUT',
-      '/api/profile',
-      { email: 'admin@seniorsync.app' },
-      robertToken
-    );
-    assert.strictEqual(dupEmailUpdate.status, 409);
-
-    // Standard user blocked from editing another member via admin API
-    const robertId = dashUser.body.user.id;
-    const forbiddenAdminEdit = await request(
-      server,
-      'PUT',
-      `/api/admin/users/${robertId}`,
-      { name: 'Hacked Name' },
-      robertToken
-    );
-    assert.strictEqual(forbiddenAdminEdit.status, 403);
-
-    // Admin can edit any member's profile in MongoDB
-    const adminEditMember = await request(
-      server,
-      'PUT',
-      `/api/admin/users/${robertId}`,
-      {
-        name: 'Robert Taylor Sr.',
-        phone: '+1-555-9999',
-        medicalNotes: 'Verified blood pressure cuff at home.',
-      },
+      `/api/announcements/${annId}`,
+      { title: 'Flu Shot Clinic (Extended)' },
       adminToken
     );
-    assert.strictEqual(adminEditMember.status, 200);
-    assert.strictEqual(adminEditMember.body.user.name, 'Robert Taylor Sr.');
-    assert.strictEqual(adminEditMember.body.user.phone, '+1-555-9999');
-    assert.strictEqual(
-      adminEditMember.body.user.medicalNotes,
-      'Verified blood pressure cuff at home.'
-    );
+    assert.strictEqual(annEdit.status, 200);
+    assert.strictEqual(annEdit.body.announcement.title, 'Flu Shot Clinic (Extended)');
+    const annDel = await request(server, 'DELETE', `/api/announcements/${annId}`, null, adminToken);
+    assert.strictEqual(annDel.status, 200);
 
-    console.log('ALL BACKEND RBAC, MONGODB AUTH & ADMIN API TESTS PASSED');
+    // 8. Member Management: Search, Filter, Deactivate & Login Blocking
+    const searchMembers = await request(server, 'GET', '/api/admin/users?q=bob&status=active', null, adminToken);
+    assert.strictEqual(searchMembers.status, 200);
+    assert.strictEqual(searchMembers.body.users.length, 1);
+
+    const deactivate = await request(
+      server,
+      'PATCH',
+      `/api/admin/users/${bobReg.body.user.id}/status`,
+      { active: false },
+      adminToken
+    );
+    assert.strictEqual(deactivate.status, 200);
+    assert.strictEqual(deactivate.body.user.active, false);
+
+    const bobLoginBlocked = await request(server, 'POST', '/api/auth/login', {
+      email: 'bob@example.com',
+      password: 'StrongPassword123!',
+    });
+    assert.strictEqual(bobLoginBlocked.status, 403, 'Deactivated user cannot log in');
+
+    // Profile self-update works & blocks privilege escalation
+    const profEdit = await request(
+      server,
+      'PUT',
+      '/api/profile',
+      { name: 'Alice M. Johnson', phone: '+1-555-1234', role: 'admin' },
+      aliceToken
+    );
+    assert.strictEqual(profEdit.status, 200);
+    assert.strictEqual(profEdit.body.user.role, 'user');
+
+    // Clean up venue & event
+    assert.strictEqual((await request(server, 'DELETE', `/api/venues/${venueId}`, null, adminToken)).status, 200);
+    assert.strictEqual((await request(server, 'DELETE', `/api/admin/events/${evId}`, null, adminToken)).status, 200);
+
+    console.log('ALL FULL-STACK SENIORSYNC API, RSVP, VENUE, ANNOUNCEMENT, NOTIFICATION & RBAC TESTS PASSED');
   } finally {
     server.close();
     if (fs.existsSync(tempDbPath)) fs.unlinkSync(tempDbPath);

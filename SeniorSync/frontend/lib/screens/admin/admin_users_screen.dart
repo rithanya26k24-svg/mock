@@ -18,6 +18,7 @@ class AdminUsersScreen extends StatefulWidget {
 class _AdminUsersScreenState extends State<AdminUsersScreen> {
   final _searchCtrl = TextEditingController();
   String _query = '';
+  String _statusFilter = 'all'; // all | active | inactive | admin
 
   @override
   void dispose() {
@@ -31,6 +32,29 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
         builder: (_) => ProfileEditScreen(
           initialUser: target,
           isAdminEditing: true,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _toggleActive(UserProfile target) async {
+    final nextActive = !target.active;
+    final err = await context
+        .read<AdminDataProvider>()
+        .toggleMemberActive(target.id, nextActive);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        backgroundColor: err != null
+            ? AppColors.sosDark
+            : nextActive
+                ? AppColors.sage
+                : AppColors.amber,
+        content: Text(
+          err ??
+              (nextActive
+                  ? '${target.name} reactivated.'
+                  : '${target.name} deactivated.'),
         ),
       ),
     );
@@ -117,9 +141,13 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
     final auth = context.watch<AuthProvider>();
     final adminData = context.watch<AdminDataProvider>();
     final filtered = adminData.users.where((u) {
+      if (_statusFilter == 'active' && !u.active) return false;
+      if (_statusFilter == 'inactive' && u.active) return false;
+      if (_statusFilter == 'admin' && !u.isAdmin) return false;
       if (_query.isEmpty) return true;
       return u.name.toLowerCase().contains(_query) ||
           u.email.toLowerCase().contains(_query) ||
+          u.phone.toLowerCase().contains(_query) ||
           u.role.toLowerCase().contains(_query);
     }).toList();
 
@@ -151,6 +179,33 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
                       )
                     : null,
               ),
+            ),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                ChoiceChip(
+                  label: const Text('All'),
+                  selected: _statusFilter == 'all',
+                  onSelected: (_) => setState(() => _statusFilter = 'all'),
+                ),
+                ChoiceChip(
+                  label: const Text('Active'),
+                  selected: _statusFilter == 'active',
+                  onSelected: (_) => setState(() => _statusFilter = 'active'),
+                ),
+                ChoiceChip(
+                  label: const Text('Inactive'),
+                  selected: _statusFilter == 'inactive',
+                  onSelected: (_) => setState(() => _statusFilter = 'inactive'),
+                ),
+                ChoiceChip(
+                  label: const Text('Admins'),
+                  selected: _statusFilter == 'admin',
+                  onSelected: (_) => setState(() => _statusFilter = 'admin'),
+                ),
+              ],
             ),
             const SizedBox(height: 16),
             if (filtered.isEmpty)
@@ -213,6 +268,16 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
                                             ? AppColors.violetLight
                                             : AppColors.primaryLight,
                                       ),
+                                      StatusBadge(
+                                        label:
+                                            user.active ? 'ACTIVE' : 'INACTIVE',
+                                        color: user.active
+                                            ? AppColors.sage
+                                            : AppColors.sos,
+                                        backgroundColor: user.active
+                                            ? AppColors.sageLight
+                                            : AppColors.sosLight,
+                                      ),
                                       if (isSelf)
                                         const StatusBadge(
                                           label: 'You',
@@ -234,6 +299,8 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
                               onSelected: (val) {
                                 if (val == 'edit') {
                                   _editMemberProfile(user);
+                                } else if (val == 'status') {
+                                  _toggleActive(user);
                                 } else if (val == 'role') {
                                   _toggleRole(user);
                                 } else if (val == 'delete') {
@@ -246,6 +313,14 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
                                   child: Text('Edit Profile'),
                                 ),
                                 if (!isSelf) ...[
+                                  PopupMenuItem(
+                                    value: 'status',
+                                    child: Text(
+                                      user.active
+                                          ? 'Deactivate Account'
+                                          : 'Activate Account',
+                                    ),
+                                  ),
                                   PopupMenuItem(
                                     value: 'role',
                                     child: Text(

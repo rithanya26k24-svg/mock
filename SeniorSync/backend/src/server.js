@@ -8,6 +8,7 @@ const { seedDemoUsers } = require('./db/seedUsers');
 const authRoutes = require('./routes/auth');
 const adminRoutes = require('./routes/admin');
 const eventsRoutes = require('./routes/events');
+const venueRoutes = require('./routes/venues');
 const profileRoutes = require('./routes/profile');
 const dashboardRoutes = require('./routes/dashboard');
 const medicationRoutes = require('./routes/medications');
@@ -39,6 +40,7 @@ function createApp() {
   app.use('/api/auth', authRoutes);
   app.use('/api/admin', adminRoutes);
   app.use('/api/events', eventsRoutes);
+  app.use('/api/venues', venueRoutes);
   app.use('/api/profile', profileRoutes);
   app.use('/api/dashboard', dashboardRoutes);
   app.use('/api/medications', medicationRoutes);

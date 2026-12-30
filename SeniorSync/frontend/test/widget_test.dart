@@ -30,10 +30,18 @@ void main() {
     expect(find.text('Admin Console'), findsNothing);
     expect(find.byType(NavigationBar), findsOneWidget);
 
-    // Tap Attendance shortcut and verify Attendance screen opens
+    // Tap Attendance shortcut and verify Attendance History screen opens
     await tester.tap(find.text('Attendance'));
     await tester.pumpAndSettle();
+    expect(find.text('Attendance History'), findsOneWidget);
     expect(find.text('Attendance Rate'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
+    // Tap Notifications bell and verify Notifications screen opens
+    await tester.tap(find.byTooltip('Notifications'));
+    await tester.pumpAndSettle();
+    expect(find.text('Notifications'), findsOneWidget);
     await tester.pageBack();
     await tester.pumpAndSettle();
 
@@ -73,6 +81,20 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Published Community Events'), findsOneWidget);
     expect(find.text('Annual Cardiac Checkup Camp'), findsOneWidget);
+
+    // Open Event Details & verify RSVP + Venue / Maps
+    await tester.tap(find.text('Annual Cardiac Checkup Camp').first);
+    await tester.pumpAndSettle();
+    expect(find.text('Event Details'), findsOneWidget);
+    expect(find.text('Going'), findsWidgets);
+    expect(find.text('Maybe'), findsWidgets);
+    expect(find.text('Not Going'), findsWidgets);
+    await tester.drag(find.byType(ListView).last, const Offset(0, -600));
+    await tester.pumpAndSettle();
+    expect(find.text('Open in Maps'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
     await tester.scrollUntilVisible(
       find.text('Upcoming'),
       300,
@@ -108,7 +130,32 @@ void main() {
     expect(find.text('Attendance'), findsOneWidget);
     expect(find.text('Manage Events'), findsOneWidget);
     expect(find.text('Manage Members'), findsOneWidget);
+    expect(find.text('Venues'), findsOneWidget);
+    expect(find.text('Announcements'), findsOneWidget);
+    expect(find.text('Attendance Reports'), findsOneWidget);
     expect(find.text('Recent Registrations'), findsOneWidget);
+
+    // Open Venues management
+    await tester.tap(find.text('Venues'));
+    await tester.pumpAndSettle();
+    expect(find.text('Venue Management'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
+    // Open Announcements management
+    await tester.tap(find.text('Announcements'));
+    await tester.pumpAndSettle();
+    expect(find.text('Search announcements'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
+    // Open Attendance Reports
+    await tester.tap(find.text('Attendance Reports'));
+    await tester.pumpAndSettle();
+    expect(find.text('By Event'), findsOneWidget);
+    expect(find.text('By Member'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
     await tester.scrollUntilVisible(
       find.text('Upcoming Events'),
       300,

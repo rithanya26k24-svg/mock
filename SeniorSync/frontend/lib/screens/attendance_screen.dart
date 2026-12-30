@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
+import '../models/models.dart';
 import '../providers/app_data_provider.dart';
 import '../providers/auth_provider.dart';
 import '../theme/app_theme.dart';
@@ -15,19 +16,22 @@ class AttendanceScreen extends StatelessWidget {
     await data.markAttendance(
       eventTitle: 'Daily Wellness Check-In',
       status: status,
-      note: status == 'present'
-          ? 'Checked in from SeniorSync Attendance.'
-          : 'Marked excused for today.',
+      note: 'Updated from Attendance History.',
     );
     if (!context.mounted) return;
+    final label = status == 'going'
+        ? 'Going'
+        : status == 'maybe'
+            ? 'Maybe'
+            : 'Not Going';
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        backgroundColor: status == 'present' ? AppColors.sage : AppColors.amber,
-        content: Text(
-          status == 'present'
-              ? 'Attendance recorded as Present for today!'
-              : 'Today marked as Excused.',
-        ),
+        backgroundColor: status == 'going'
+            ? AppColors.sage
+            : status == 'maybe'
+                ? AppColors.amber
+                : AppColors.sosDark,
+        content: Text('Today’s attendance saved as $label.'),
       ),
     );
   }
@@ -38,10 +42,18 @@ class AttendanceScreen extends StatelessWidget {
     final data = context.watch<AppDataProvider>();
     final records = data.attendance;
     final rate = data.attendanceRate;
-    final presentCount = data.attendancePresentCount;
+    final goingCount = records
+        .where((r) => AttendanceRecord.normalizeStatus(r.status) == 'going')
+        .length;
+    final maybeCount = records
+        .where((r) => AttendanceRecord.normalizeStatus(r.status) == 'maybe')
+        .length;
+    final notGoingCount = records
+        .where((r) => AttendanceRecord.normalizeStatus(r.status) == 'not_going')
+        .length;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Attendance')),
+      appBar: AppBar(title: const Text('Attendance History')),
       body: RefreshIndicator(
         onRefresh: () => data.syncAll(
           isDemoMode: auth.isDemoMode,
@@ -101,11 +113,11 @@ class AttendanceScreen extends StatelessWidget {
                               color: AppColors.primaryDark,
                             ),
                           ),
-                          const SizedBox(height: 3),
+                          const SizedBox(height: 4),
                           Text(
-                            '$presentCount of ${records.length} sessions attended',
+                            '$goingCount going • $maybeCount maybe • $notGoingCount not going',
                             style: const TextStyle(
-                              fontSize: 15,
+                              fontSize: 14.5,
                               color: AppColors.textSecondary,
                             ),
                           ),
@@ -129,28 +141,41 @@ class AttendanceScreen extends StatelessWidget {
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      'Tap below to record your attendance for today’s check-in.',
+                      'Select your response for today’s check-in:',
                       style: Theme.of(context).textTheme.bodyMedium,
                     ),
                     const SizedBox(height: 14),
                     Row(
                       children: [
                         Expanded(
-                          child: ElevatedButton.icon(
+                          child: ElevatedButton(
                             style: ElevatedButton.styleFrom(
                               backgroundColor: AppColors.sage,
+                              padding: const EdgeInsets.symmetric(horizontal: 6),
                             ),
-                            onPressed: () => _recordToday(context, 'present'),
-                            icon: const Icon(Icons.check_circle_rounded),
-                            label: const Text('Mark Present'),
+                            onPressed: () => _recordToday(context, 'going'),
+                            child: const Text('Going'),
                           ),
                         ),
-                        const SizedBox(width: 10),
+                        const SizedBox(width: 8),
                         Expanded(
-                          child: OutlinedButton.icon(
-                            onPressed: () => _recordToday(context, 'excused'),
-                            icon: const Icon(Icons.event_busy_rounded),
-                            label: const Text('Excused'),
+                          child: OutlinedButton(
+                            style: OutlinedButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(horizontal: 6),
+                            ),
+                            onPressed: () => _recordToday(context, 'maybe'),
+                            child: const Text('Maybe'),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: OutlinedButton(
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: AppColors.sosDark,
+                              padding: const EdgeInsets.symmetric(horizontal: 6),
+                            ),
+                            onPressed: () => _recordToday(context, 'not_going'),
+                            child: const Text('Not Going'),
                           ),
                         ),
                       ],
@@ -160,29 +185,35 @@ class AttendanceScreen extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 22),
-            Text('Recent History',
+            Text('Previous Events & Responses',
                 style: Theme.of(context).textTheme.titleLarge),
             const SizedBox(height: 10),
             if (records.isEmpty)
               const EmptyStateCard(
                 icon: Icons.fact_check_outlined,
                 title: 'No attendance records yet',
-                subtitle: 'Check in above to start tracking your participation.',
+                subtitle: 'RSVP to an event or check in above to get started.',
               )
             else
               ...records.map((r) {
-                final isPresent = r.status == 'present';
-                final isExcused = r.status == 'excused';
-                final color = isPresent
+                final st = AttendanceRecord.normalizeStatus(r.status);
+                final isGoing = st == 'going';
+                final isMaybe = st == 'maybe';
+                final color = isGoing
                     ? AppColors.sage
-                    : isExcused
+                    : isMaybe
                         ? AppColors.amber
                         : AppColors.sos;
-                final bg = isPresent
+                final bg = isGoing
                     ? AppColors.sageLight
-                    : isExcused
+                    : isMaybe
                         ? AppColors.amberLight
                         : AppColors.sosLight;
+                final label = isGoing
+                    ? 'GOING'
+                    : isMaybe
+                        ? 'MAYBE'
+                        : 'NOT GOING';
 
                 return Padding(
                   padding: const EdgeInsets.only(bottom: 10),
@@ -193,10 +224,10 @@ class AttendanceScreen extends StatelessWidget {
                       leading: CircleAvatar(
                         backgroundColor: bg,
                         child: Icon(
-                          isPresent
+                          isGoing
                               ? Icons.check_rounded
-                              : isExcused
-                                  ? Icons.schedule_rounded
+                              : isMaybe
+                                  ? Icons.help_outline_rounded
                                   : Icons.close_rounded,
                           color: color,
                         ),
@@ -209,10 +240,11 @@ class AttendanceScreen extends StatelessWidget {
                         ),
                       ),
                       subtitle: Text(
-                        '${r.date}${r.note.isNotEmpty ? ' • ${r.note}' : ''}',
+                        '${r.date}${r.venue.isNotEmpty ? ' • ${r.venue}' : ''}${r.note.isNotEmpty ? '\n${r.note}' : ''}',
                       ),
+                      isThreeLine: r.note.isNotEmpty,
                       trailing: StatusBadge(
-                        label: r.status.toUpperCase(),
+                        label: label,
                         color: color,
                         backgroundColor: bg,
                       ),

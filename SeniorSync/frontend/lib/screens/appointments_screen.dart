@@ -7,9 +7,25 @@ import '../theme/app_theme.dart';
 import '../widgets/common_widgets.dart';
 import '../widgets/event_card.dart';
 import '../widgets/responsive_layout.dart';
+import 'event_detail_screen.dart';
 
-class AppointmentsScreen extends StatelessWidget {
+class AppointmentsScreen extends StatefulWidget {
   const AppointmentsScreen({super.key});
+
+  @override
+  State<AppointmentsScreen> createState() => _AppointmentsScreenState();
+}
+
+class _AppointmentsScreenState extends State<AppointmentsScreen> {
+  final _searchCtrl = TextEditingController();
+  String _query = '';
+  String _eventFilter = 'all'; // all | upcoming | available | past
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
 
   Future<void> _showAddAppointmentSheet(BuildContext context) async {
     final titleCtrl = TextEditingController();
@@ -167,11 +183,31 @@ class AppointmentsScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final data = context.watch<AppDataProvider>();
+    final now = DateTime.now();
+
+    final filteredEvents = data.publishedEvents.where((ev) {
+      final matchesQ = _query.isEmpty ||
+          ev.title.toLowerCase().contains(_query) ||
+          ev.description.toLowerCase().contains(_query) ||
+          ev.venue.toLowerCase().contains(_query);
+      if (!matchesQ) return false;
+      if (_eventFilter == 'upcoming') {
+        return !ev.completed && ev.dateTime.isAfter(now);
+      }
+      if (_eventFilter == 'available') {
+        return !ev.completed && ev.availableSpots > 0;
+      }
+      if (_eventFilter == 'past') {
+        return ev.completed || ev.dateTime.isBefore(now);
+      }
+      return true;
+    }).toList();
+
     final upcoming = data.appointments.where((a) => !a.completed).toList();
     final completed = data.appointments.where((a) => a.completed).toList();
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Schedule')),
+      appBar: AppBar(title: const Text('Schedule & Events')),
       floatingActionButton: FloatingActionButton.extended(
         heroTag: 'fab-add-visit',
         onPressed: () => _showAddAppointmentSheet(context),
@@ -188,22 +224,80 @@ class AppointmentsScreen extends StatelessWidget {
           96,
         ),
         children: [
-          if (data.publishedEvents.isNotEmpty) ...[
-            Text('Published Community Events',
-                style: Theme.of(context).textTheme.titleLarge),
-            const SizedBox(height: 10),
-            ...data.publishedEvents.map(
+          TextField(
+            controller: _searchCtrl,
+            onChanged: (v) => setState(() => _query = v.trim().toLowerCase()),
+            decoration: InputDecoration(
+              labelText: 'Search events by title, venue, or keyword',
+              prefixIcon: const Icon(Icons.search_rounded),
+              suffixIcon: _query.isNotEmpty
+                  ? IconButton(
+                      icon: const Icon(Icons.clear_rounded),
+                      onPressed: () {
+                        _searchCtrl.clear();
+                        setState(() => _query = '');
+                      },
+                    )
+                  : null,
+            ),
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            children: [
+              ChoiceChip(
+                label: const Text('All'),
+                selected: _eventFilter == 'all',
+                onSelected: (_) => setState(() => _eventFilter = 'all'),
+              ),
+              ChoiceChip(
+                label: const Text('Upcoming'),
+                selected: _eventFilter == 'upcoming',
+                onSelected: (_) => setState(() => _eventFilter = 'upcoming'),
+              ),
+              ChoiceChip(
+                label: const Text('Available'),
+                selected: _eventFilter == 'available',
+                onSelected: (_) => setState(() => _eventFilter = 'available'),
+              ),
+              ChoiceChip(
+                label: const Text('Past'),
+                selected: _eventFilter == 'past',
+                onSelected: (_) => setState(() => _eventFilter = 'past'),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          Text('Published Community Events',
+              style: Theme.of(context).textTheme.titleLarge),
+          const SizedBox(height: 10),
+          if (filteredEvents.isEmpty)
+            const Card(
+              child: Padding(
+                padding: EdgeInsets.all(16),
+                child: Text('No events match your current search or filter.'),
+              ),
+            )
+          else
+            ...filteredEvents.map(
               (ev) => Padding(
                 padding: const EdgeInsets.only(bottom: 14),
-                child: CommunityEventCard(event: ev),
+                child: CommunityEventCard(
+                  event: ev,
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => EventDetailScreen(event: ev),
+                    ),
+                  ),
+                ),
               ),
             ),
-            const SizedBox(height: 12),
-          ],
+          const SizedBox(height: 14),
           if (upcoming.isEmpty && completed.isEmpty)
             EmptyStateCard(
               icon: Icons.calendar_month_outlined,
-              title: 'Your calendar is open',
+              title: 'No personal appointments yet',
               subtitle:
                   'Add doctor checkups, lab visits, or family lunch plans.',
               actionLabel: 'Add Appointment',

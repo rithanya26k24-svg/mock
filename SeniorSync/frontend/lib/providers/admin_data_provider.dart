@@ -16,6 +16,12 @@ class AdminDataProvider extends ChangeNotifier {
   List<UserProfile> _users = [];
   List<UserProfile> _recentRegistrations = [];
   List<CommunityEvent> _events = [];
+  List<VenueItem> _venues = [];
+  List<AnnouncementItem> _announcements = [];
+  List<DashboardNotification> _notifications = [];
+  List<AttendanceRecord> _attendanceRecords = [];
+  List<EventAttendanceReportRow> _eventReport = [];
+  List<MemberAttendanceReportRow> _memberReport = [];
   List<SafetyAlert> _alerts = [];
 
   AdminDataProvider({required this.apiClient});
@@ -31,6 +37,18 @@ class AdminDataProvider extends ChangeNotifier {
   List<CommunityEvent> get upcomingEvents =>
       _events.where((e) => !e.completed).toList()
         ..sort((a, b) => a.dateTime.compareTo(b.dateTime));
+  List<VenueItem> get venues => List.unmodifiable(_venues);
+  List<AnnouncementItem> get announcements => List.unmodifiable(_announcements);
+  List<DashboardNotification> get notifications =>
+      List.unmodifiable(_notifications);
+  int get unreadNotificationsCount =>
+      _notifications.where((n) => !n.read).length;
+  List<AttendanceRecord> get attendanceRecords =>
+      List.unmodifiable(_attendanceRecords);
+  List<EventAttendanceReportRow> get eventReport =>
+      List.unmodifiable(_eventReport);
+  List<MemberAttendanceReportRow> get memberReport =>
+      List.unmodifiable(_memberReport);
   List<SafetyAlert> get alerts => List.unmodifiable(_alerts);
 
   void _recomputeDemoStats() {
@@ -80,6 +98,38 @@ class AdminDataProvider extends ChangeNotifier {
       if (_users.isEmpty) {
         _users = List.of(DemoData.adminUsersList);
         _events = List.of(DemoData.communityEvents);
+        _venues = List.of(DemoData.venues);
+        _announcements = List.of(DemoData.announcements);
+        _notifications = List.of(DemoData.notifications);
+        _attendanceRecords = List.of(DemoData.attendance);
+        _eventReport = _events
+            .map((e) => EventAttendanceReportRow(
+                  eventId: e.id,
+                  eventTitle: e.title,
+                  venue: e.venue,
+                  capacity: e.capacity,
+                  going: e.goingCount,
+                  maybe: e.maybeCount,
+                  notGoing: e.notGoingCount,
+                  totalResponses:
+                      e.goingCount + e.maybeCount + e.notGoingCount,
+                  availableSpots: e.availableSpots,
+                ))
+            .toList();
+        _memberReport = _users
+            .where((u) => !u.isAdmin)
+            .map((u) => MemberAttendanceReportRow(
+                  userId: u.id,
+                  name: u.name,
+                  email: u.email,
+                  active: u.active,
+                  going: 2,
+                  maybe: 1,
+                  notGoing: 0,
+                  totalResponses: 3,
+                  attendanceRate: 67,
+                ))
+            .toList();
         _alerts = List.of(DemoData.adminAlerts);
       }
       _recomputeDemoStats();
@@ -96,25 +146,47 @@ class AdminDataProvider extends ChangeNotifier {
         apiClient.get('/admin/users'),
         apiClient.get('/admin/events'),
         apiClient.get('/admin/alerts'),
+        apiClient.get('/venues'),
+        apiClient.get('/announcements'),
+        apiClient.get('/notifications'),
+        apiClient.get('/admin/attendance/report'),
       ]);
 
       final overview = results[0];
       _stats = AdminOverviewStats.fromJson(overview);
-
       _recentRegistrations = ((overview['recentRegistrations'] as List?) ?? [])
           .map((e) => UserProfile.fromJson(e as Map<String, dynamic>))
           .toList();
-
       _users = ((results[1]['users'] as List?) ?? [])
           .map((e) => UserProfile.fromJson(e as Map<String, dynamic>))
           .toList();
-
       _events = ((results[2]['events'] as List?) ?? [])
           .map((e) => CommunityEvent.fromJson(e as Map<String, dynamic>))
           .toList();
-
       _alerts = ((results[3]['alerts'] as List?) ?? [])
           .map((e) => SafetyAlert.fromJson(e as Map<String, dynamic>))
+          .toList();
+      _venues = ((results[4]['venues'] as List?) ?? [])
+          .map((e) => VenueItem.fromJson(e as Map<String, dynamic>))
+          .toList();
+      _announcements = ((results[5]['announcements'] as List?) ?? [])
+          .map((e) => AnnouncementItem.fromJson(e as Map<String, dynamic>))
+          .toList();
+      _notifications = ((results[6]['notifications'] as List?) ?? [])
+          .map((e) => DashboardNotification.fromJson(e as Map<String, dynamic>))
+          .toList();
+
+      final rep = results[7];
+      _attendanceRecords = ((rep['records'] as List?) ?? [])
+          .map((e) => AttendanceRecord.fromJson(e as Map<String, dynamic>))
+          .toList();
+      _eventReport = ((rep['eventReport'] as List?) ?? [])
+          .map((e) =>
+              EventAttendanceReportRow.fromJson(e as Map<String, dynamic>))
+          .toList();
+      _memberReport = ((rep['memberReport'] as List?) ?? [])
+          .map((e) =>
+              MemberAttendanceReportRow.fromJson(e as Map<String, dynamic>))
           .toList();
     } catch (e) {
       _error = e.toString();
@@ -327,6 +399,180 @@ class AdminDataProvider extends ChangeNotifier {
     } catch (e) {
       return e.toString();
     }
+  }
+
+  Future<String?> toggleMemberActive(String userId, bool active) async {
+    if (_demoMode) {
+      final idx = _users.indexWhere((u) => u.id == userId);
+      if (idx == -1) return 'Member not found.';
+      _users[idx] = _users[idx].copyWith(active: active);
+      _recomputeDemoStats();
+      notifyListeners();
+      return null;
+    }
+    try {
+      await apiClient.patch('/admin/users/$userId/status', {'active': active});
+      await syncAll(isDemoMode: false);
+      return null;
+    } catch (e) {
+      return e.toString();
+    }
+  }
+
+  // --- Venues CRUD ---
+  Future<String?> saveVenue({
+    String? id,
+    required String name,
+    required String address,
+    String city = '',
+    String notes = '',
+    int capacity = 50,
+  }) async {
+    if (_demoMode) {
+      if (id != null) {
+        final idx = _venues.indexWhere((v) => v.id == id);
+        if (idx != -1) {
+          _venues[idx] = VenueItem(
+            id: id,
+            name: name,
+            address: address,
+            city: city,
+            notes: notes,
+            capacity: capacity,
+          );
+        }
+      } else {
+        _venues.add(VenueItem(
+          id: _uuid.v4(),
+          name: name,
+          address: address,
+          city: city,
+          notes: notes,
+          capacity: capacity,
+        ));
+      }
+      notifyListeners();
+      return null;
+    }
+    try {
+      final body = {
+        'name': name,
+        'address': address,
+        'city': city,
+        'notes': notes,
+        'capacity': capacity,
+      };
+      if (id != null) {
+        await apiClient.put('/venues/$id', body);
+      } else {
+        await apiClient.post('/venues', body);
+      }
+      await syncAll(isDemoMode: false);
+      return null;
+    } catch (e) {
+      return e.toString();
+    }
+  }
+
+  Future<String?> deleteVenue(String venueId) async {
+    if (_demoMode) {
+      _venues.removeWhere((v) => v.id == venueId);
+      notifyListeners();
+      return null;
+    }
+    try {
+      await apiClient.delete('/venues/$venueId');
+      await syncAll(isDemoMode: false);
+      return null;
+    } catch (e) {
+      return e.toString();
+    }
+  }
+
+  // --- Announcements CRUD ---
+  Future<String?> saveAnnouncement({
+    String? id,
+    required String title,
+    required String message,
+    String category = 'General',
+    String priority = 'info',
+    bool pinned = false,
+  }) async {
+    if (_demoMode) {
+      final item = AnnouncementItem(
+        id: id ?? _uuid.v4(),
+        title: title,
+        message: message,
+        category: category,
+        priority: priority,
+        pinned: pinned,
+        author: 'Admin Eleanor',
+        createdAt: DateTime.now(),
+      );
+      if (id != null) {
+        final idx = _announcements.indexWhere((a) => a.id == id);
+        if (idx != -1) _announcements[idx] = item;
+      } else {
+        _announcements.insert(0, item);
+      }
+      notifyListeners();
+      return null;
+    }
+    try {
+      final body = {
+        'title': title,
+        'message': message,
+        'category': category,
+        'priority': priority,
+        'pinned': pinned,
+      };
+      if (id != null) {
+        await apiClient.put('/announcements/$id', body);
+      } else {
+        await apiClient.post('/announcements', body);
+      }
+      await syncAll(isDemoMode: false);
+      return null;
+    } catch (e) {
+      return e.toString();
+    }
+  }
+
+  Future<String?> deleteAnnouncement(String id) async {
+    if (_demoMode) {
+      _announcements.removeWhere((a) => a.id == id);
+      notifyListeners();
+      return null;
+    }
+    try {
+      await apiClient.delete('/announcements/$id');
+      await syncAll(isDemoMode: false);
+      return null;
+    } catch (e) {
+      return e.toString();
+    }
+  }
+
+  // --- Notifications ---
+  Future<void> markNotificationRead(String id) async {
+    final idx = _notifications.indexWhere((n) => n.id == id);
+    if (idx != -1) {
+      _notifications[idx] = _notifications[idx].copyWith(read: true);
+      notifyListeners();
+    }
+    if (_demoMode) return;
+    try {
+      await apiClient.patch('/notifications/$id/read', {});
+    } catch (_) {}
+  }
+
+  Future<void> markAllNotificationsRead() async {
+    _notifications = _notifications.map((n) => n.copyWith(read: true)).toList();
+    notifyListeners();
+    if (_demoMode) return;
+    try {
+      await apiClient.post('/notifications/read-all', {});
+    } catch (_) {}
   }
 
   Future<String?> deleteUser(String userId) async {

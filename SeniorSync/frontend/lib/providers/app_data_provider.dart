@@ -51,8 +51,9 @@ class AppDataProvider extends ChangeNotifier {
   List<AttendanceRecord> get attendance => List.unmodifiable(_attendance);
   List<CommunityEvent> get publishedEvents =>
       List.unmodifiable(_publishedEvents);
-  int get attendancePresentCount =>
-      _attendance.where((a) => a.status == 'present').length;
+  int get attendancePresentCount => _attendance
+      .where((a) => AttendanceRecord.normalizeStatus(a.status) == 'going')
+      .length;
   int get attendanceRate => _attendance.isEmpty
       ? 100
       : ((attendancePresentCount / _attendance.length) * 100).round();
@@ -250,10 +251,137 @@ class AppDataProvider extends ChangeNotifier {
     } catch (_) {}
   }
 
+  // --- Event Search, Details & RSVP ---
+  Future<List<CommunityEvent>> searchEvents({
+    String query = '',
+    String filter = 'all',
+  }) async {
+    if (_demoMode || _isOfflineFallback) {
+      final q = query.trim().toLowerCase();
+      final now = DateTime.now();
+      return _publishedEvents.where((e) {
+        final matchesQ = q.isEmpty ||
+            e.title.toLowerCase().contains(q) ||
+            e.description.toLowerCase().contains(q) ||
+            e.venue.toLowerCase().contains(q);
+        if (!matchesQ) return false;
+        if (filter == 'upcoming') return !e.completed && e.dateTime.isAfter(now);
+        if (filter == 'available') return !e.completed && e.availableSpots > 0;
+        if (filter == 'past') return e.completed || e.dateTime.isBefore(now);
+        return true;
+      }).toList();
+    }
+    try {
+      final res = await apiClient.get('/events', query: {
+        if (query.trim().isNotEmpty) 'q': query.trim(),
+        'filter': filter,
+      });
+      return ((res['events'] as List?) ?? [])
+          .map((e) => CommunityEvent.fromJson(e as Map<String, dynamic>))
+          .toList();
+    } catch (_) {
+      return _publishedEvents;
+    }
+  }
+
+  Future<CommunityEvent?> fetchEventDetail(String eventId) async {
+    final fallback = _publishedEvents.where((e) => e.id == eventId).firstOrNull;
+    if (_demoMode || _isOfflineFallback) return fallback;
+    try {
+      final res = await apiClient.get('/events/$eventId');
+      if (res['event'] is Map<String, dynamic>) {
+        final fresh =
+            CommunityEvent.fromJson(res['event'] as Map<String, dynamic>);
+        final idx = _publishedEvents.indexWhere((e) => e.id == eventId);
+        if (idx != -1) {
+          _publishedEvents[idx] = fresh;
+          notifyListeners();
+        }
+        return fresh;
+      }
+    } catch (_) {}
+    return fallback;
+  }
+
+  Future<String?> submitEventRsvp({
+    required CommunityEvent event,
+    required String status, // 'going' | 'maybe' | 'not_going'
+    String note = '',
+  }) async {
+    final now = DateTime.now();
+    final dateKey =
+        '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+
+    if (_demoMode || _isOfflineFallback) {
+      final evIdx = _publishedEvents.indexWhere((e) => e.id == event.id);
+      if (evIdx != -1) {
+        final current = _publishedEvents[evIdx];
+        final wasGoing = current.myResponse == 'going';
+        final wasMaybe = current.myResponse == 'maybe';
+        final wasNo = current.myResponse == 'not_going';
+        int going = current.goingCount - (wasGoing ? 1 : 0);
+        int maybe = current.maybeCount - (wasMaybe ? 1 : 0);
+        int no = current.notGoingCount - (wasNo ? 1 : 0);
+        if (status == 'going') going += 1;
+        if (status == 'maybe') maybe += 1;
+        if (status == 'not_going') no += 1;
+        if (going > current.capacity) {
+          return 'This event has reached full capacity.';
+        }
+        _publishedEvents[evIdx] = current.copyWith(
+          goingCount: going.clamp(0, current.capacity),
+          maybeCount: maybe.clamp(0, 9999),
+          notGoingCount: no.clamp(0, 9999),
+          availableSpots: (current.capacity - going).clamp(0, current.capacity),
+          myResponse: status,
+        );
+      }
+
+      final attIdx = _attendance.indexWhere((r) => r.eventId == event.id);
+      final rec = AttendanceRecord(
+        id: attIdx != -1 ? _attendance[attIdx].id : _uuid.v4(),
+        eventId: event.id,
+        eventTitle: event.title,
+        venue: event.venue,
+        date: dateKey,
+        status: status,
+        note: note,
+        recordedAt: now,
+      );
+      if (attIdx != -1) {
+        _attendance[attIdx] = rec;
+      } else {
+        _attendance.insert(0, rec);
+      }
+      notifyListeners();
+      return null;
+    }
+
+    try {
+      await apiClient.post('/attendance', {
+        'eventId': event.id,
+        'eventTitle': event.title,
+        'venue': event.venue,
+        'status': status,
+        'note': note,
+        'date': dateKey,
+      });
+      await fetchEventDetail(event.id);
+      final attRes = await apiClient.get('/attendance');
+      _attendance = ((attRes['records'] as List?) ?? [])
+          .map((e) => AttendanceRecord.fromJson(e as Map<String, dynamic>))
+          .toList();
+      notifyListeners();
+      return null;
+    } catch (e) {
+      return e.toString();
+    }
+  }
+
   // --- Attendance ---
   Future<void> markAttendance({
     String eventTitle = 'Daily Wellness Check-In',
-    String status = 'present',
+    String status = 'going',
     String note = '',
   }) async {
     final now = DateTime.now();

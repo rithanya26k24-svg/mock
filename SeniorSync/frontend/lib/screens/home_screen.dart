@@ -9,6 +9,8 @@ import '../widgets/event_card.dart';
 import '../widgets/responsive_layout.dart';
 import '../widgets/sos_button.dart';
 import 'attendance_screen.dart';
+import 'event_detail_screen.dart';
+import 'notifications_screen.dart';
 import 'profile_view_screen.dart';
 
 class HomeScreen extends StatelessWidget {
@@ -57,106 +59,8 @@ class HomeScreen extends StatelessWidget {
   }
 
   Future<void> _showNotificationsSheet(BuildContext context) async {
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      builder: (ctx) => Consumer<AppDataProvider>(
-        builder: (ctx, data, _) {
-          final items = data.notifications;
-          return SafeArea(
-            child: ConstrainedBox(
-              constraints: BoxConstraints(
-                maxHeight: MediaQuery.sizeOf(ctx).height * 0.72,
-              ),
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Expanded(
-                          child: Text(
-                            'Reminders & Notifications',
-                            style: Theme.of(ctx).textTheme.titleLarge,
-                          ),
-                        ),
-                        if (data.unreadNotificationsCount > 0)
-                          TextButton(
-                            onPressed: () => data.markAllNotificationsRead(),
-                            child: const Text('Mark all read'),
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    if (items.isEmpty)
-                      const Padding(
-                        padding: EdgeInsets.symmetric(vertical: 28),
-                        child: Text(
-                          'You are all caught up!',
-                          textAlign: TextAlign.center,
-                        ),
-                      )
-                    else
-                      Flexible(
-                        child: ListView.separated(
-                          shrinkWrap: true,
-                          itemCount: items.length,
-                          separatorBuilder: (_, _) =>
-                              const SizedBox(height: 10),
-                          itemBuilder: (_, i) {
-                            final n = items[i];
-                            return Card(
-                              color: n.read
-                                  ? AppColors.surface
-                                  : AppColors.primarySurface,
-                              child: ListTile(
-                                leading: Icon(
-                                  n.type == 'event_reminder'
-                                      ? Icons.alarm_rounded
-                                      : Icons.campaign_rounded,
-                                  color: n.read
-                                      ? AppColors.textMuted
-                                      : AppColors.primary,
-                                ),
-                                title: Text(
-                                  n.title,
-                                  style: TextStyle(
-                                    fontWeight: n.read
-                                        ? FontWeight.w600
-                                        : FontWeight.w800,
-                                  ),
-                                ),
-                                subtitle: Text(
-                                  '${n.message}\n${DateFormat('MMM d, h:mm a').format(n.scheduledFor)}',
-                                ),
-                                isThreeLine: true,
-                                trailing: n.read
-                                    ? null
-                                    : IconButton(
-                                        tooltip: 'Mark read',
-                                        icon: const Icon(
-                                          Icons.check_circle_outline_rounded,
-                                          color: AppColors.primaryDark,
-                                        ),
-                                        onPressed: () =>
-                                            data.markNotificationRead(n.id),
-                                      ),
-                              ),
-                            );
-                          },
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-            ),
-          );
-        },
-      ),
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => const NotificationsScreen()),
     );
   }
 
@@ -217,21 +121,24 @@ class HomeScreen extends StatelessWidget {
                 Positioned(
                   right: 8,
                   top: 8,
-                  child: Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                    decoration: const BoxDecoration(
-                      color: AppColors.sos,
-                      shape: BoxShape.circle,
-                    ),
-                    constraints: const BoxConstraints(minWidth: 18, minHeight: 18),
-                    child: Center(
-                      child: Text(
-                        unreadCount > 9 ? '9+' : '$unreadCount',
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 11,
-                          fontWeight: FontWeight.w800,
+                  child: IgnorePointer(
+                    child: Container(
+                      padding:
+                          const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                      decoration: const BoxDecoration(
+                        color: AppColors.sos,
+                        shape: BoxShape.circle,
+                      ),
+                      constraints:
+                          const BoxConstraints(minWidth: 18, minHeight: 18),
+                      child: Center(
+                        child: Text(
+                          unreadCount > 9 ? '9+' : '$unreadCount',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w800,
+                          ),
                         ),
                       ),
                     ),
@@ -527,7 +434,11 @@ class HomeScreen extends StatelessWidget {
                       padding: const EdgeInsets.only(bottom: 12),
                       child: CommunityEventCard(
                         event: ev,
-                        onTap: () => onNavigateTab(3),
+                        onTap: () => Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => EventDetailScreen(event: ev),
+                          ),
+                        ),
                       ),
                     ),
                   ),

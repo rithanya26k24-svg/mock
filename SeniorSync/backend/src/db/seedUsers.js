@@ -1,6 +1,9 @@
 const { User } = require('../models/User');
 const { Event } = require('../models/Event');
 const { Attendance } = require('../models/Attendance');
+const { Venue } = require('../models/Venue');
+const { Announcement } = require('../models/Announcement');
+const { Notification } = require('../models/Notification');
 
 function daysAhead(days, hour = 10, minute = 0) {
   const d = new Date();
@@ -104,26 +107,91 @@ async function seedDemoUsers() {
     await Attendance.create([
       {
         userId: standardUser._id.toString(),
+        userName: standardUser.name,
         eventTitle: 'Morning Wellness Check-In',
         date: dateKeyDaysAgo(1),
-        status: 'present',
+        status: 'going',
         note: 'Attended on time.',
       },
       {
         userId: standardUser._id.toString(),
+        userName: standardUser.name,
         eventTitle: 'Nutrition Workshop',
         date: dateKeyDaysAgo(2),
-        status: 'present',
+        status: 'going',
         note: 'Great participation.',
       },
       {
         userId: standardUser._id.toString(),
+        userName: standardUser.name,
         eventTitle: 'Walking Club',
         date: dateKeyDaysAgo(3),
-        status: 'excused',
+        status: 'maybe',
         note: 'Doctor appointment conflict.',
       },
     ]);
+  }
+
+  const venueCount = await Venue.countDocuments();
+  if (venueCount === 0) {
+    await Venue.create([
+      {
+        name: 'Oakridge Community Hall',
+        address: '210 Oakridge Avenue',
+        city: 'Oakridge',
+        notes: 'Wheelchair accessible entrance on West side. Free parking.',
+        capacity: 120,
+        createdBy: adminUser._id.toString(),
+      },
+      {
+        name: 'Bayview Health Center',
+        address: '450 Bayview Blvd, Suite 402',
+        city: 'Bayview',
+        notes: 'Elevator access directly to Suite 402.',
+        capacity: 60,
+        createdBy: adminUser._id.toString(),
+      },
+    ]);
+  }
+
+  const annCount = await Announcement.countDocuments();
+  if (annCount === 0) {
+    await Announcement.create([
+      {
+        title: 'Seasonal Flu Vaccination Clinic',
+        message:
+          'Complimentary flu shots are available this Friday from 9:00 AM to 2:00 PM at Oakridge Community Hall.',
+        category: 'Health',
+        priority: 'important',
+        pinned: true,
+        published: true,
+        author: adminUser.name,
+        createdBy: adminUser._id.toString(),
+      },
+      {
+        title: 'Morning Walking Club Schedule Update',
+        message:
+          'Starting Monday, the walking group meets at 8:00 AM near the Garden Pavilion.',
+        category: 'Community',
+        priority: 'info',
+        pinned: false,
+        published: true,
+        author: adminUser.name,
+        createdBy: adminUser._id.toString(),
+      },
+    ]);
+  }
+
+  const notifCount = await Notification.countDocuments();
+  if (notifCount === 0) {
+    await Notification.create({
+      userId: standardUser._id.toString(),
+      audience: 'user',
+      type: 'event_reminder',
+      title: 'Welcome to SeniorSync',
+      message: 'Check upcoming community events and RSVP to reserve your spot.',
+      read: false,
+    });
   }
 
   return { standardUser, adminUser };
