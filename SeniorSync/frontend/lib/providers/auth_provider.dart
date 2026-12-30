@@ -123,10 +123,11 @@ class AuthProvider extends ChangeNotifier {
           return true;
         }
         // 2. Allow seeded demo accounts to work offline if backend is unreachable.
-        if (cleanEmail == 'user@seniorsync.app' &&
+        if ((cleanEmail == 'user@seniorsync.app' ||
+                cleanEmail == 'margaret@seniorsync.app') &&
             password == 'SeniorSync2026!') {
           await enterDemoMode(asAdmin: false);
-          _notice = 'Server unreachable — opened User Demo Mode.';
+          _notice = 'Server offline — opened User Demo Mode.';
           _isLoading = false;
           notifyListeners();
           return true;
@@ -134,11 +135,17 @@ class AuthProvider extends ChangeNotifier {
         if (cleanEmail == 'admin@seniorsync.app' &&
             password == 'AdminSync2026!') {
           await enterDemoMode(asAdmin: true);
-          _notice = 'Server unreachable — opened Admin Demo Mode.';
+          _notice = 'Server offline — opened Admin Demo Mode.';
           _isLoading = false;
           notifyListeners();
           return true;
         }
+        // Clear, actionable guidance instead of a raw timeout error.
+        _error =
+            'Server is offline. Tap Demo User / Demo Admin below, create an offline account, or update the Server URL.';
+        _isLoading = false;
+        notifyListeners();
+        return false;
       }
       _error = e.message;
       _isLoading = false;

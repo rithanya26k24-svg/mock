@@ -256,21 +256,53 @@ class _LoginScreenState extends State<LoginScreen> {
                                     color: AppColors.sos.withValues(alpha: 0.35),
                                   ),
                                 ),
-                                child: Row(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.stretch,
                                   children: [
-                                    const Icon(Icons.error_outline_rounded,
-                                        color: AppColors.sosDark, size: 22),
-                                    const SizedBox(width: 10),
-                                    Expanded(
-                                      child: Text(
-                                        auth.error!,
-                                        style: const TextStyle(
-                                          color: AppColors.sosDark,
-                                          fontSize: 14.5,
-                                          fontWeight: FontWeight.w600,
+                                    Row(
+                                      children: [
+                                        const Icon(Icons.error_outline_rounded,
+                                            color: AppColors.sosDark, size: 22),
+                                        const SizedBox(width: 10),
+                                        Expanded(
+                                          child: Text(
+                                            auth.error!,
+                                            style: const TextStyle(
+                                              color: AppColors.sosDark,
+                                              fontSize: 14.5,
+                                              fontWeight: FontWeight.w600,
+                                            ),
+                                          ),
                                         ),
-                                      ),
+                                      ],
                                     ),
+                                    if (auth.error!
+                                        .toLowerCase()
+                                        .contains('offline')) ...[
+                                      const SizedBox(height: 10),
+                                      Wrap(
+                                        spacing: 8,
+                                        runSpacing: 6,
+                                        children: [
+                                          TextButton.icon(
+                                            onPressed: () =>
+                                                auth.enterDemoMode(asAdmin: false),
+                                            icon: const Icon(
+                                                Icons.person_rounded,
+                                                size: 18),
+                                            label: const Text('Open User Mode'),
+                                          ),
+                                          TextButton.icon(
+                                            onPressed: () =>
+                                                auth.enterDemoMode(asAdmin: true),
+                                            icon: const Icon(
+                                                Icons.admin_panel_settings_rounded,
+                                                size: 18),
+                                            label: const Text('Open Admin Mode'),
+                                          ),
+                                        ],
+                                      ),
+                                    ],
                                   ],
                                 ),
                               ),
@@ -330,11 +362,12 @@ class _LoginScreenState extends State<LoginScreen> {
                   ),
                   const SizedBox(height: 12),
                   const Text(
-                    'Role-based access • bcrypt hashing • JWT sessions',
+                    'Demo User: user@seniorsync.app / SeniorSync2026!\nDemo Admin: admin@seniorsync.app / AdminSync2026!',
                     textAlign: TextAlign.center,
                     style: TextStyle(
-                      fontSize: 13.5,
+                      fontSize: 13,
                       color: AppColors.textMuted,
+                      height: 1.4,
                     ),
                   ),
                 ],
